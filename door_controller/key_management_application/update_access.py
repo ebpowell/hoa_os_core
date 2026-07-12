@@ -8,7 +8,6 @@ from door_controller.common_lib.utils import log_info, log_error, load_config
 from door_controller.common_lib.data_manager import DataManager
 from door_controller.common_lib.fobs import key_fobs
 from door_controller.common_lib.data_extractor import ww_data_extractor
-from door_controller.common_lib.pg_database import postgres
 from door_controller.key_management_application.db_manager import FobDatabaseManager
 
 
@@ -37,55 +36,6 @@ class AccessSynchronizer:
         if digits:
             return int(digits)
         return None
-
-    def get_all_fobs_from_controller(self, url):
-        """
-        Retrieves all fobs from the controller by using ww_data_extractor.
-        """
-        pg_db = postgres(self.db_mgr.conn_str)
-        extractor = ww_data_extractor(self.username, self.password, url, pg_db)
-        
-        # Extract fob list to dataload.fobs_slop
-        extractor.get_system_fob_list()
-        
-        # Query all fobs from dataload.fobs_slop
-        cidr = self.extract_cidr(url)
-        query = """
-            SELECT record_id, fob_id
-            FROM dataload.fobs_slop
-            WHERE controller_ip = %s;
-        """
-        fobs = []
-        with self.db_mgr._get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query, (cidr,))
-                for record_id, fob_id in cur.fetchall():
-                    # Format: [record_id, fob_id] as strings to match original format
-                    fobs.append([str(record_id), str(fob_id)])
-                    
-        # Clean up/purge the slop table
-        pg_db.purge_fob_records(f"'{cidr}'")
-        
-        return fobs
-
-    def get_owner_for_fob(self, fob_id):
-        """
-        Helper to get property owner name for a fob_id from database.
-        """
-        query = """
-            SELECT concat(o.first_name, ' ', o.last_name) owner_name
-            FROM key_fobs.keyfobs f
-            JOIN key_fobs.properties p ON f.property_id = p.property_id
-            LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
-            WHERE f.fob_id = %s;
-        """
-        with self.db_mgr._get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query, (fob_id,))
-                row = cur.fetchone()
-                if row and row[0]:
-                    return row[0]
-        return f"Fob {fob_id}"
 
     def get_expected_permissions(self, fob_id, cidr):
         """
@@ -137,133 +87,63 @@ class AccessSynchronizer:
 
     def synchronize_access(self, controller_url, limit_changes=None):
         """
-        Executes synchronization for a single controller.
+        Executes synchronization for a single controller using database as single source of truth.
         """
         log_info(f"Starting synchronization for controller: {controller_url}")
         
         changes_made = 0
         cidr = self.extract_cidr(controller_url)
         
-        # 1. Fetch current fobs from controller
+        # Fetch expected fobs from database
         try:
-            fobs_on_controller = self.get_all_fobs_from_controller(controller_url)
+            db_fobs = self.db_mgr.list_fobs()
+            db_fobs_keys = {int(f['fob_id']) for f in db_fobs}
         except Exception as e:
-            log_error(f"Error fetching fobs from controller {controller_url}: {e}")
+            log_error(f"Error fetching expected fobs from database: {e}")
             return False
             
-        controller_fobs = {} # fob_id -> record_id
-        for row in fobs_on_controller:
-            try:
-                rec_id = int(row[0])
-                fob_id = int(row[1])
-                controller_fobs[fob_id] = rec_id
-            except (ValueError, TypeError):
-                continue
-                
-        # 2. Fetch expected fobs from database
-        db_fobs = self.db_mgr.list_fobs() # returns dicts with fob_id
-        db_fobs_keys = {int(f['fob_id']) for f in db_fobs}
-        controller_fobs_keys = set(controller_fobs.keys())
-        
-        log_info(f"Controller {controller_url} active fobs count: {len(controller_fobs_keys)}")
         log_info(f"Postgres database fobs count: {len(db_fobs_keys)}")
         
         # Instantiate DataManager and ww_data_extractor
         data_manager = DataManager(controller_url, self.username, self.password)
         extractor = ww_data_extractor(self.username, self.password, controller_url, None)
         
-        # 3. Expunge extra fobs on controller
-        fobs_to_expunge = controller_fobs_keys - db_fobs_keys
-        actual_fob_changes = False
-        if fobs_to_expunge:
-            log_info(f"Expunging {len(fobs_to_expunge)} fobs from controller {controller_url}")
-            for fob_id in fobs_to_expunge:
-                rec_id = controller_fobs[fob_id]
-                if limit_changes is not None and changes_made >= limit_changes:
-                    log_info(f"Change limit of {limit_changes} reached. Skipping deletion of Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}.")
-                    break
-                log_info(f"Deleting Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}")
-                try:
-                    # Call del_fob
-                    res_code = data_manager.del_fob(rec_id)
-                    if res_code is None:
-                        log_error(f"Failed to delete Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}. No response code returned.")
-                        continue
-                    elif res_code == 200:    
-                        changes_made += 1
-                        actual_fob_changes = True
-                        # Log to DB audit logs
-                        with self.db_mgr._get_connection() as conn:
-                            with conn.cursor() as cur:
-                                self.db_mgr.log_audit_action(
-                                    cur, 'system', 'Sync Expunge Fob',
-                                    f"Deleted Fob {fob_id} (Record ID {rec_id}) from controller {controller_url} (status: {res_code})"
-                                )
-                            conn.commit()
-                    else:
-                        log_error(f"Failed to delete Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}. HTTP status code: {res_code}")
-                except Exception as e:
-                    log_error(f"Failed to delete Fob {fob_id} from controller {controller_url}: {e}")
-                    
-        # 4. Add missing fobs to controller
-        fobs_to_add = db_fobs_keys - controller_fobs_keys
-        if fobs_to_add:
-            log_info(f"Adding {len(fobs_to_add)} missing fobs to controller {controller_url}")
-            for fob_id in fobs_to_add:
-                owner_name = self.get_owner_for_fob(fob_id)
-                if limit_changes is not None and changes_made >= limit_changes:
-                    log_info(f"Change limit of {limit_changes} reached. Skipping addition of Fob {fob_id} (Owner: {owner_name}) to controller {controller_url}.")
-                    break
-                log_info(f"Adding Fob {fob_id} (Owner: {owner_name}) to controller {controller_url}")
-                try:
-                    # Call add_fob
-                    res_resp = data_manager.add_fob(fob_id, owner_name)
-                    if res_resp is None:
-                        log_error(f"Failed to add Fob {fob_id} to controller {controller_url}. No response returned.")
-                        continue
-                    elif res_resp.status_code == 200:
-                        changes_made += 1
-                        actual_fob_changes = True
-                        # Log to DB audit logs
-                        with self.db_mgr._get_connection() as conn:
-                            with conn.cursor() as cur:
-                                self.db_mgr.log_audit_action(
-                                    cur, 'system', 'Sync Add Fob',
-                                    f"Added Fob {fob_id} (Owner {owner_name}) to controller {controller_url} (status: {res_resp.status_code})"
-                                )
-                            conn.commit()
-                    else:
-                        log_error(f"Failed to add Fob {fob_id} to controller {controller_url}. HTTP status code: {res_resp.status_code}")
-                except Exception as e:
-                    log_error(f"Failed to add Fob {fob_id} to controller {controller_url}: {e}")
-                    
-        # 5. Re-fetch current fobs from controller if any changes were made
-        if actual_fob_changes:
+        # Iterate over database fobs and synchronize
+        for fob_id in db_fobs_keys:
             try:
-                fobs_on_controller = self.get_all_fobs_from_controller(controller_url)
-                controller_fobs = {}
-                for row in fobs_on_controller:
-                    try:
-                        rec_id = int(row[0])
-                        fob_id = int(row[1])
-                        controller_fobs[fob_id] = rec_id
-                    except (ValueError, TypeError):
-                        continue
-                controller_fobs_keys = set(controller_fobs.keys())
+                rec_id = data_manager.get_user_id(fob_id)
             except Exception as e:
-                log_error(f"Error re-fetching fobs from controller {controller_url}: {e}")
-                return False
+                log_error(f"Failed to check Fob {fob_id} existence on controller {controller_url}. Error: {e}")
+                continue
                 
-        # 6. Check and Sync ACL permissions
-        fobs_to_sync_acl = db_fobs_keys & controller_fobs_keys
-        for fob_id in fobs_to_sync_acl:
-            rec_id = controller_fobs[fob_id]
+            if not rec_id:
+                log_info(f"Record ID not found for Fob {fob_id}. Adding to controller {controller_url}.")
+                owner_name = self.db_mgr.get_owner_for_fobid(fob_id)
+                if not owner_name:
+                    owner_name = f"Fob {fob_id}"
+                try:
+                    add_fob_result = data_manager.add_fob(fob_id, owner_name)
+                    if add_fob_result:
+                        if add_fob_result[1]:
+                            rec_id = add_fob_result[1]
+                            log_info(f"Fob:{fob_id} owned by: {owner_name} was added as record: {rec_id} to controller: {controller_url}")
+                            changes_made += 1
+                        else:
+                            log_error(f"Fob: {fob_id} not added;")
+                            continue
+                    else:
+                        log_error(f"Fob: {fob_id} addition failed;")
+                        continue
+                except Exception as e:
+                    log_error(f"Failed to add Fob {fob_id} to controller {controller_url}. Error: {e}")
+                    continue
+                    
             log_info(f"Checking ACL rules for Fob {fob_id} (Record ID: {rec_id}) on controller {controller_url}")
             try:
                 # Fetch current permissions from controller
                 current_perms_rows = extractor.get_permissions_record(rec_id)
                 if current_perms_rows is None:
-                    log_error(f"Could not retrieve permissions for Fob {fob_id} (Record ID {rec_id})")
+                    log_error(f"Could not retrieve permissions for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url}")
                     continue
                     
                 current_perms = {}
