@@ -1,9 +1,26 @@
+"""
+BeSeenDoorController - Thread-Safe Access Synchronizer
+
+This module provides a thread-safe implementation of AccessSynchronizer for
+synchronizing door controllers with database fobs and access rules.
+
+Thread Safety Design:
+1. Per-Thread Instance Isolation: Each controller synchronization thread operates
+   on its own isolated AccessSynchronizer instance, preventing instance variable
+   cross-talk across concurrent threads.
+2. Call-Stack Isolation: All synchronization counters (changes_made, batch indexes,
+   fob queue lists) are strictly local variables within method stack frames.
+3. Isolated Database Connections: Database operations acquire connection context
+   per-thread via self.db_mgr._get_connection().
+"""
+
 import time
 import os
 import re
 import threading
 import math
 from datetime import datetime, date, timedelta
+from typing import List, Dict, Any
 
 from door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
 from door_controller.common_lib.data_manager import DataManager
@@ -13,27 +30,23 @@ from door_controller.common_lib.controller_scheduler import ControllerScheduler
 from door_controller.key_management_application.collect_metrics import collect_metrics_stats
 from door_controller.common_lib.door_controller import ExternalSystemError
 
-# class ExternalSystemError(Exception):
-#     """Raised when the door controller system returns a non-200 status code."""
-#     def __init__(self, status_code, response_body=None):
-#         self.status_code = status_code
-#         self.response_body = response_body
-#         super().__init__(f"Request failed with status code: {status_code}")
-
 
 class AccessSynchronizer(ControllerScheduler):
     """
-        Update the permissions for the fobs on a door controller based on the database schedule rules
-        Add any missing fobs to the controller and set permissions. 
+    Thread-safe AccessSynchronizer for multi-controller door operations.
+    State variables like changes_made are encapsulated cleanly within method calls.
+    Spawns thread-isolated instances per controller URL.
     """
-    def __init__(self, username, password, config):  
+    def __init__(self, username, password, config):
         if isinstance(config, str):
             config = {'settings': {'postgres_connect_string': config}}
         elif not isinstance(config, dict):
             config = {}
+            
         settings = config.get('settings', {}) if isinstance(config.get('settings'), dict) else {}
         db_mgr = FobDatabaseManager(settings.get('postgres_connect_string'))
         super().__init__(db_mgr, use_runtime_schedule=True)
+        
         self.username = username
         self.password = password
         self.db_mgr = db_mgr
@@ -46,29 +59,29 @@ class AccessSynchronizer(ControllerScheduler):
         if hasattr(self.db_mgr, 'ensure_db_functions'):
             self.db_mgr.ensure_db_functions()
 
-
-    def execute_action(self, controller_url, limit_changes=None):
+    def execute_action(self, controller_url: str, limit_changes=None):
         """
-        Executes Section 1 (Pre-check), Section 2 (4-batch Sync with recovery delays), and Section 3 (Post-check).
-        Allows 5 seconds between sections and batches for the controller board hardware to recover.
-        Targeted specifically to controller_url so telemetry collection aligns cleanly with controller sync.
+        Executes Section 1 (Pre-check / Sync) and Section 2 (Post-check metrics).
+        Pacing delays allow controller board hardware to recover.
         """
-        # Section 1: Sync (4 batches with 5s recovery delays)
         log_info(f"Section 1/2: Executing 4-batch permissions synchronization for controller: {controller_url}")
-        result = self.synchronize_access(controller_url, limit_changes=limit_changes, num_batches=self.num_batches,
-                                          max_batch_size=self.max_batch_size, 
-                                          throttle_delay=self.throttle_delay)
+        result = self.synchronize_access(
+            controller_url,
+            limit_changes=limit_changes,
+            num_batches=self.num_batches,
+            max_batch_size=self.max_batch_size,
+            throttle_delay=self.throttle_delay
+        )
 
         log_info(f"Section 1 Complete. Pausing {self.recovery_delay} seconds for controller board recovery...")
         time.sleep(self.recovery_delay)
 
-        # Section 2: Post-check
         log_info(f"Section 2/2: Executing post-synchronization data quality collection for controller: {controller_url}")
         try:
             collect_metrics_stats(sync_phase='post_sync', target_controller_url=controller_url, config=self.config)
         except Exception as e:
             log_error(f"Post-sync metrics collection error for {controller_url}: {e}")
-        log_info(f"Section 2 Complete for controller{controller_url}")
+        log_info(f"Section 2 Complete for controller: {controller_url}")
         return result
 
     def extract_cidr(self, url):
@@ -78,33 +91,31 @@ class AccessSynchronizer(ControllerScheduler):
         return parse_door_name(name)
 
     def get_expected_permissions(self, fob_id, cidr):
-        # Densify the expected permissions from the database for a given fob_id and controller CIDR
-        # Need a door count to generate a default permissions dictionary if no results are found
+        """
+        Retrieves expected door permissions for a given fob_id and controller CIDR from database.
+        """
         lst_doors = self.db_mgr.get_door_details(cidr)
         if not lst_doors:
             log_error(f"No doors found for CIDR {cidr}. Cannot generate expected permissions.")
             return {}
         lst_results = self.db_mgr.get_expected_permissions(fob_id, cidr)
         if not lst_results:
-            # Generate a default permissions dictionary with all doors set to False
-            default_perms = {door_no: False for door_no in range(1, len(lst_doors) + 1)}  # Assuming doors are numbered 1 to 4
+            default_perms = {door_no: False for door_no in range(1, len(lst_doors) + 1)}
             return default_perms
         else:
             return lst_results
 
     def synchronize_access(
         self, 
-        controller_url, 
+        controller_url: str, 
         limit_changes=None, 
         num_batches=None, 
         max_batch_size=10, 
         throttle_delay=0.15
-    ):
+    ) -> bool:
         """
         Executes synchronization for a single controller using database as single source of truth.
-        Divides fob processing into dynamic size-based batches (target max_batch_size, default 10) or num_batches
-        with recovery_delay seconds (default 5s) between batches, and throttle_delay micro-delays between requests
-        to prevent controller board overload.
+        All synchronization state (changes_made, batch index, queue) is stored in call-stack local variables.
         """
         log_info(f"Starting synchronization for controller: {controller_url}")
         
@@ -136,8 +147,6 @@ class AccessSynchronizer(ControllerScheduler):
         total_fobs = len(db_fobs_keys)
         log_info(f"Postgres database fobs count: {total_fobs}")
         
-        # Instantiate DataManager
-        # *** TO DO **: Pass retry_sleep from config if available, else default to 1 second
         if hasattr(self.db_mgr, 'get_retry_sleep'):
             retry_sleep = self.db_mgr.get_retry_sleep()
         else:
@@ -187,7 +196,6 @@ class AccessSynchronizer(ControllerScheduler):
                     current_perms_rows = data_manager.get_permissions_record(rec_id)
                     if current_perms_rows is None:
                         log_error(f"Could not retrieve permissions for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url}, purging")
-                        # DELETE FOB
                         data_manager.del_fob(fob_id)
                         continue
 
@@ -238,8 +246,6 @@ class AccessSynchronizer(ControllerScheduler):
                                     f"Updated ACL rules for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url} to {target_perms}"
                                 )
                             conn.commit()
-                    # else:
-                    #     log_info(f"ACL rules for Fob {fob_id} on {controller_url} are up-to-date.")
 
                 except ExternalSystemError as e:
                     print(f"Error updating permissions: {e} (Status: {e.status_code})")
@@ -248,7 +254,6 @@ class AccessSynchronizer(ControllerScheduler):
                 except Exception as e:
                     log_error(f"Error syncing ACL rules for Fob {fob_id} on controller {controller_url}: {e}")
 
-            # Allow recovery_delay (5s) between batches so the controller hardware recovers
             if batch_idx < len(fob_batches) and not limit_reached:
                 log_info(f"Batch {batch_idx}/{len(fob_batches)} complete for {controller_url}. Pausing {self.recovery_delay} seconds for board recovery. Total permissions Changes Made {changes_made}")
                 time.sleep(self.recovery_delay)
@@ -287,6 +292,37 @@ class AccessSynchronizer(ControllerScheduler):
 
         log_info(f"Finished synchronization for controller: {controller_url}. Total changes made: {changes_made}")
         return True
+
+    def start_scheduler_threads(self, controller_urls: List[str], recurrence_interval=None, limit_changes=None) -> List[threading.Thread]:
+        """
+        Spawns a separate daemon thread for each controller URL.
+        Thread Isolation: Instantiates a dedicated AccessSynchronizer instance per thread
+        to ensure zero state sharing or race conditions.
+        """
+        if recurrence_interval is not None:
+            self.recurrence_interval = recurrence_interval
+            
+        threads = []
+        for url in controller_urls:
+            def thread_target(target_url=url):
+                sync_instance = AccessSynchronizer(
+                    username=self.username,
+                    password=self.password,
+                    config=self.config
+                )
+                if recurrence_interval is not None:
+                    sync_instance.recurrence_interval = recurrence_interval
+                sync_instance.run_controller_sync_loop(target_url, limit_changes=limit_changes)
+
+            t = threading.Thread(
+                target=thread_target,
+                name=f"SyncThread-{url}"
+            )
+            t.daemon = True
+            t.start()
+            threads.append(t)
+        return threads
+
 
 def main(argv=None):
     import sys
@@ -334,32 +370,32 @@ def main(argv=None):
     if limit_changes is not None:
         log_info(f"Applying synchronization change limit: {limit_changes} changes per controller.")
 
-    # Instantiate the AccessSynchronizer once
-    # TO DO: Consider passing max_retries and retry_sleep from config if available, else default to 1 second
     synchronizer = AccessSynchronizer(username, password, config)
 
     if args.daemon:
         log_info("Running in daemon/scheduler mode with multi-threading.")
-        
-        # Start a thread for each controller
         threads = synchronizer.start_scheduler_threads(urls, limit_changes=limit_changes)
         
-        # Keep the main thread alive since daemon threads will exit if the main thread exits
         try:
             while True:
-                # WE can repeat every five minutes....
                 time.sleep(1)
         except KeyboardInterrupt:
             log_info("Scheduler daemon stopped by user request.")
     else:
-        # Run-once mode: run synchronizations in parallel threads and wait for them to finish
         log_info("Running single synchronization run with built-in pre- and post-sync metrics collection.")
         threads = []
         for url in urls:
+            def thread_target_once(target_url=url):
+                sync_instance = AccessSynchronizer(
+                    username=username,
+                    password=password,
+                    config=config
+                )
+                sync_instance.execute_action(target_url, limit_changes=limit_changes)
+
             t = threading.Thread(
-                target=synchronizer.execute_action,
-                args=(url, limit_changes),
-                name=f"SyncThread-Once-{url}"
+                target=thread_target_once,
+                name=f"SyncThread-Once-{url.replace('http://', '').replace('/', '')}"
             )
             t.start()
             threads.append(t)
