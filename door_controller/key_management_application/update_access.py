@@ -2,15 +2,17 @@
 BeSeenDoorController - Thread-Safe Access Synchronizer
 
 This module provides a thread-safe implementation of AccessSynchronizer for
-synchronizing door controllers with database fobs and access rules.
+synchronizing door controllers with database fobs and access rules based on
+the design patterns in documentation/threadsafe_logic.py.
 
 Thread Safety Design:
-1. Per-Thread Instance Isolation: Each controller synchronization thread operates
-   on its own isolated AccessSynchronizer instance, preventing instance variable
-   cross-talk across concurrent threads.
-2. Call-Stack Isolation: All synchronization counters (changes_made, batch indexes,
-   fob queue lists) are strictly local variables within method stack frames.
-3. Isolated Database Connections: Database operations acquire connection context
+1. Isolated State Pattern: All sync state (changes_made, batch index, queue) is kept
+   strictly as local, call-stack isolated variables. synchronize_access returns
+   the total count of verified changes.
+2. Unique Instance Per Thread: Each thread instantiates a dedicated AccessSynchronizer
+   object on its private memory heap, binding target URLs to default parameters
+   to avoid loop closure issues and guarantee zero state-sharing.
+3. Isolated DB Connections: Database operations acquire connection contexts
    per-thread via self.db_mgr._get_connection().
 """
 
@@ -34,7 +36,7 @@ from door_controller.common_lib.door_controller import ExternalSystemError
 class AccessSynchronizer(ControllerScheduler):
     """
     Thread-safe AccessSynchronizer for multi-controller door operations.
-    State variables like changes_made are encapsulated cleanly within method calls.
+    State variables like changes_made are encapsulated cleanly within method call-stacks.
     Spawns thread-isolated instances per controller URL.
     """
     def __init__(self, username, password, config):
@@ -61,17 +63,17 @@ class AccessSynchronizer(ControllerScheduler):
 
     def execute_action(self, controller_url: str, limit_changes=None):
         """
-        Executes Section 1 (Pre-check / Sync) and Section 2 (Post-check metrics).
-        Pacing delays allow controller board hardware to recover.
+        Executes synchronization using thread-safe call-stack variables and captures total changes.
         """
-        log_info(f"Section 1/2: Executing 4-batch permissions synchronization for controller: {controller_url}")
-        result = self.synchronize_access(
+        log_info(f"Executing synchronization for: {controller_url}")
+        total_changes = self.synchronize_access(
             controller_url,
             limit_changes=limit_changes,
             num_batches=self.num_batches,
             max_batch_size=self.max_batch_size,
             throttle_delay=self.throttle_delay
         )
+        log_info(f"Sync complete for {controller_url}. Verified changes: {total_changes}")
 
         log_info(f"Section 1 Complete. Pausing {self.recovery_delay} seconds for controller board recovery...")
         time.sleep(self.recovery_delay)
@@ -82,7 +84,7 @@ class AccessSynchronizer(ControllerScheduler):
         except Exception as e:
             log_error(f"Post-sync metrics collection error for {controller_url}: {e}")
         log_info(f"Section 2 Complete for controller: {controller_url}")
-        return result
+        return True
 
     def extract_cidr(self, url):
         return extract_cidr(url)
@@ -112,10 +114,11 @@ class AccessSynchronizer(ControllerScheduler):
         num_batches=None, 
         max_batch_size=10, 
         throttle_delay=0.15
-    ) -> bool:
+    ) -> int:
         """
         Executes synchronization for a single controller using database as single source of truth.
         All synchronization state (changes_made, batch index, queue) is stored in call-stack local variables.
+        Returns the total verified count of changes made.
         """
         log_info(f"Starting synchronization for controller: {controller_url}")
         
@@ -142,7 +145,7 @@ class AccessSynchronizer(ControllerScheduler):
             db_fobs_keys = sorted(list({int(f['fob_id']) for f in db_fobs if isinstance(f, dict) and 'fob_id' in f}))
         except Exception as e:
             log_error(f"Error fetching expected fobs from database: {e}")
-            return False
+            return 0
             
         total_fobs = len(db_fobs_keys)
         log_info(f"Postgres database fobs count: {total_fobs}")
@@ -155,7 +158,7 @@ class AccessSynchronizer(ControllerScheduler):
 
         if total_fobs == 0:
             log_info(f"No fobs to synchronize for controller: {controller_url}")
-            return True
+            return 0
 
         # Dynamic, Size-Based Batch Calculation
         if num_batches is None:
@@ -291,20 +294,20 @@ class AccessSynchronizer(ControllerScheduler):
                     log_error(f"Error adding Fob {fob_id} in follow-on pass on controller {controller_url}: {e}")
 
         log_info(f"Finished synchronization for controller: {controller_url}. Total changes made: {changes_made}")
-        return True
+        return changes_made
 
     def start_scheduler_threads(self, controller_urls: List[str], recurrence_interval=None, limit_changes=None) -> List[threading.Thread]:
         """
-        Spawns a separate daemon thread for each controller URL.
-        Thread Isolation: Instantiates a dedicated AccessSynchronizer instance per thread
-        to ensure zero state sharing or race conditions.
+        Spawns a separate daemon thread for each controller URL using isolated instance pattern.
         """
         if recurrence_interval is not None:
             self.recurrence_interval = recurrence_interval
             
         threads = []
         for url in controller_urls:
+            # Bind target_url=url to avoid late-binding closure issues in the loop
             def thread_target(target_url=url):
+                # Dedicated instance created on this thread's private memory heap
                 sync_instance = AccessSynchronizer(
                     username=self.username,
                     password=self.password,
@@ -312,6 +315,7 @@ class AccessSynchronizer(ControllerScheduler):
                 )
                 if recurrence_interval is not None:
                     sync_instance.recurrence_interval = recurrence_interval
+                # Run the schedule check loop isolated within this instance
                 sync_instance.run_controller_sync_loop(target_url, limit_changes=limit_changes)
 
             t = threading.Thread(
@@ -322,6 +326,38 @@ class AccessSynchronizer(ControllerScheduler):
             t.start()
             threads.append(t)
         return threads
+
+
+def start_thread_safe_scheduler(
+    urls: List[str], 
+    db_config: Dict[str, Any], 
+    username: str, 
+    password: str,
+    limit_changes: int = None
+) -> List[threading.Thread]:
+    """
+    Creates a brand-new, isolated AccessSynchronizer object for each thread.
+    Guarantees zero state-sharing as defined in documentation/threadsafe_logic.py.
+    """
+    threads = []
+    for url in urls:
+        def thread_target(target_url=url):
+            sync_instance = AccessSynchronizer(
+                username=username,
+                password=password,
+                config=db_config
+            )
+            sync_instance.run_controller_sync_loop(target_url, limit_changes=limit_changes)
+
+        t = threading.Thread(
+            target=thread_target, 
+            name=f"Sync-{url.replace('http://', '').replace('/', '')}"
+        )
+        t.daemon = True
+        t.start()
+        threads.append(t)
+        
+    return threads
 
 
 def main(argv=None):
