@@ -1,0 +1,3 @@
+[submodule "BeSeenDoorController"]
+	path = BeSeenDoorController
+	url = git@github.com:ebpowell/BeSeenDoorController.git
