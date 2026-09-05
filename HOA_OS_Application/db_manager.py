@@ -3,7 +3,7 @@ import datetime
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from werkzeug.security import check_password_hash
-from door_controller.common_lib.utils import load_config, log_info, extract_cidr
+from BeSeenDoorController.door_controller.common_lib.utils import load_config, log_info, extract_cidr
 
 class FobDatabaseManager:
     def __init__(self, conn_str=None):

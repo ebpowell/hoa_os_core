@@ -1,7 +1,7 @@
 import os
 import sys
 import psycopg2
-from door_controller.common_lib.utils import load_config, log_info, log_error
+from BeSeenDoorController.door_controller.common_lib.utils import load_config, log_info, log_error
 
 def find_init_dir():
     """

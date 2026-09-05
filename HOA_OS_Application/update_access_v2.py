@@ -23,11 +23,11 @@ import requests
 from datetime import datetime, date, timedelta
 from typing import List, Dict, Any
 
-from door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
-from door_controller.key_management_application.db_manager import FobDatabaseManager
-from door_controller.common_lib.controller_scheduler import ControllerScheduler
-from door_controller.key_management_application.collect_metrics import collect_metrics_stats
-from door_controller.common_lib.door_controller import ExternalSystemError
+from BeSeenDoorController.door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
+from HOA_OS.HOA_OS_Application.db_manager import FobDatabaseManager
+from BeSeenDoorController.door_controller.common_lib.controller_scheduler import ControllerScheduler
+from HOA_OS.HOA_OS_Application.collect_metrics import collect_metrics_stats
+from BeSeenDoorController.door_controller.common_lib.door_controller import ExternalSystemError
 
 
 class ControllerAPIClient:
