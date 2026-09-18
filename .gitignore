@@ -73,4 +73,7 @@ service_account.json
 config/service_account.json
 # Uploads
 uploads/
+<<<<<<< HEAD
 >>>>>>> feature/swipe-payment-processor
+=======
+>>>>>>> feature/upload-signed-agreements

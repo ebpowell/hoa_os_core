@@ -9,8 +9,16 @@ pyOpenSSL
 cryptography
 google-api-python-client
 google-auth
+<<<<<<< HEAD
 # cv2
 # numpy
 # pypdf
 # pdf2image
 stripe
+=======
+opencv-python-headless
+numpy
+pypdf
+pdf2image
+# stripe
+>>>>>>> feature/upload-signed-agreements
