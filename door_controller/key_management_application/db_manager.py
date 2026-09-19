@@ -1776,6 +1776,149 @@ class FobDatabaseManager:
         engine = self.get_ledger_engine()
         return engine.get_financial_summary()
 
+    def get_metrics_summary(self):
+        """
+        Returns summary dictionary for observability metrics:
+        - latest_time
+        - controllers: list of dicts with latest values for each controller_ip
+        - overall_integrity_score
+        - recent_logs: recent metric collection logs
+        """
+        log_info("Database: Fetching observability metrics summary.")
+        query_latest = """
+            SELECT DISTINCT ON (controller_ip, metric_name)
+                controller_ip::text, metric_name, metric_value, metric_time, metadata
+            FROM door_controller.controller_metrics
+            ORDER BY controller_ip, metric_name, metric_time DESC;
+        """
+        query_recent = """
+            SELECT metric_id, metric_time, controller_ip::text, metric_name, metric_value, metadata
+            FROM door_controller.controller_metrics
+            ORDER BY metric_time DESC
+            LIMIT 50;
+        """
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute(query_latest)
+                    latest_rows = cur.fetchall()
+                    
+                    cur.execute(query_recent)
+                    recent_rows = cur.fetchall()
+                    
+                    controllers = {}
+                    overall_scores = []
+                    latest_time = None
+
+                    for r in latest_rows:
+                        ip = r['controller_ip'] or 'Global'
+                        if ip not in controllers:
+                            controllers[ip] = {
+                                'ip': ip,
+                                'online': 1,
+                                'integrity_score': 1.0,
+                                'mismatched_count': 0,
+                                'missing_fobs_count': 0,
+                                'audited_count': 0,
+                                'missing_assigned_count': 0,
+                                'unassigned_count': 0,
+                                'last_updated': r['metric_time'].isoformat() if r['metric_time'] else None
+                            }
+                        m_name = r['metric_name']
+                        m_val = float(r['metric_value'])
+                        
+                        if m_name == 'controller_online':
+                            controllers[ip]['online'] = int(m_val)
+                        elif m_name == 'integrity_score':
+                            controllers[ip]['integrity_score'] = round(m_val * 100, 1) if m_val <= 1.0 else round(m_val, 1)
+                            overall_scores.append(controllers[ip]['integrity_score'])
+                        elif m_name == 'mismatched_permissions_count':
+                            controllers[ip]['mismatched_count'] = int(m_val)
+                        elif m_name == 'missing_fobs_count':
+                            controllers[ip]['missing_fobs_count'] = int(m_val)
+                        elif m_name == 'audited_fobs_count':
+                            controllers[ip]['audited_count'] = int(m_val)
+                        elif m_name == 'missing_assigned_fobs_count':
+                            controllers[ip]['missing_assigned_count'] = int(m_val)
+                        elif m_name == 'unassigned_fobs_count':
+                            controllers[ip]['unassigned_count'] = int(m_val)
+                        
+                        if r['metric_time'] and (latest_time is None or r['metric_time'] > latest_time):
+                            latest_time = r['metric_time']
+
+                    avg_integrity = round(sum(overall_scores) / len(overall_scores), 1) if overall_scores else 100.0
+
+                    return {
+                        'latest_time': latest_time.isoformat() if latest_time else None,
+                        'controllers': list(controllers.values()),
+                        'overall_integrity_score': avg_integrity,
+                        'recent_logs': [
+                            {
+                                'metric_id': r['metric_id'],
+                                'metric_time': r['metric_time'].isoformat() if r['metric_time'] else None,
+                                'controller_ip': r['controller_ip'],
+                                'metric_name': r['metric_name'],
+                                'metric_value': float(r['metric_value']),
+                                'metadata': r['metadata']
+                            }
+                            for r in recent_rows
+                        ]
+                    }
+        except Exception as e:
+            log_info(f"Database Notice: Error fetching metrics summary: {e}")
+            return {
+                'latest_time': None,
+                'controllers': [],
+                'overall_integrity_score': 100.0,
+                'recent_logs': []
+            }
+
+    def get_metrics_timeseries(self, days=7):
+        """
+        Returns time-series history of metrics over the specified days for Chart.js graphing.
+        """
+        log_info(f"Database: Fetching observability metrics time-series (days={days}).")
+        query = """
+            SELECT 
+                DATE_TRUNC('hour', metric_time) AS time_bucket,
+                metric_name,
+                AVG(metric_value) AS avg_value
+            FROM door_controller.controller_metrics
+            WHERE metric_time >= CURRENT_TIMESTAMP - INTERVAL '%s days'
+            GROUP BY time_bucket, metric_name
+            ORDER BY time_bucket ASC;
+        """
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute(query % int(days))
+                    rows = cur.fetchall()
+
+                    series = {}
+                    timestamps = set()
+                    for r in rows:
+                        t_str = r['time_bucket'].strftime('%Y-%m-%d %H:%M') if r['time_bucket'] else ''
+                        timestamps.add(t_str)
+                        m_name = r['metric_name']
+                        if m_name not in series:
+                            series[m_name] = {}
+                        series[m_name][t_str] = float(r['avg_value'])
+
+                    sorted_times = sorted(list(timestamps))
+
+                    data_by_metric = {}
+                    for m_name, vals in series.items():
+                        data_by_metric[m_name] = [vals.get(t, 0.0) for t in sorted_times]
+
+                    return {
+                        'labels': sorted_times,
+                        'series': data_by_metric
+                    }
+        except Exception as e:
+            log_info(f"Database Notice: Error fetching metrics timeseries: {e}")
+            return {'labels': [], 'series': {}}
+
+
 
 
 

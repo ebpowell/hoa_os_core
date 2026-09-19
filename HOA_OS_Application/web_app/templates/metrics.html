@@ -1,0 +1,336 @@
+{% extends "base.html" %}
+
+{% block title %}System Observability Metrics{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+    .metrics-summary-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 1.5rem;
+        margin-bottom: 2rem;
+    }
+
+    .metric-card {
+        background: var(--card-bg);
+        border: 1px solid var(--card-border);
+        border-radius: 16px;
+        padding: 1.5rem;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+
+    .metric-title {
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 0.5rem;
+    }
+
+    .metric-value {
+        font-family: 'Outfit', sans-serif;
+        font-size: 2.2rem;
+        font-weight: 800;
+        color: #ffffff;
+    }
+
+    .metric-subtext {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+        margin-top: 0.5rem;
+    }
+
+    .charts-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1.5rem;
+        margin-bottom: 2rem;
+    }
+
+    @media (max-width: 968px) {
+        .charts-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .chart-card {
+        background: var(--card-bg);
+        border: 1px solid var(--card-border);
+        border-radius: 16px;
+        padding: 1.5rem;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+    }
+
+    .chart-container {
+        position: relative;
+        height: 280px;
+        width: 100%;
+    }
+
+    .controller-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.35rem 0.75rem;
+        border-radius: 20px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid var(--card-border);
+    }
+
+    .status-online {
+        color: var(--success);
+        border-color: rgba(16, 185, 129, 0.3);
+        background: rgba(16, 185, 129, 0.1);
+    }
+
+    .status-offline {
+        color: var(--danger);
+        border-color: rgba(239, 68, 68, 0.3);
+        background: rgba(239, 68, 68, 0.1);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="glass-card" style="margin-bottom: 2rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+        <div>
+            <h2>Hardware & System Observability Dashboard</h2>
+            <p style="color: var(--text-secondary); font-size: 0.9rem;">
+                Real-time door controller health, permission integrity, and statistical audit metrics.
+            </p>
+        </div>
+        <div>
+            <span class="timestamp" id="lastRefreshed">Last Updated: {{ summary.latest_time or 'N/A' }}</span>
+        </div>
+    </div>
+</div>
+
+<!-- Key Metric Summary Cards -->
+<div class="metrics-summary-grid">
+    <div class="metric-card">
+        <div class="metric-title">Overall Integrity Score</div>
+        <div class="metric-value" style="color: {% if summary.overall_integrity_score >= 95 %}var(--success){% elif summary.overall_integrity_score >= 80 %}var(--warning){% else %}var(--danger){% endif %};">
+            {{ summary.overall_integrity_score }}%
+        </div>
+        <div class="metric-subtext">Permission consistency across audited fobs</div>
+    </div>
+
+    <div class="metric-card">
+        <div class="metric-title">Active Door Controllers</div>
+        <div class="metric-value">
+            {{ summary.controllers | length }}
+        </div>
+        <div class="metric-subtext">
+            {% for c in summary.controllers %}
+                <span class="controller-badge {% if c.online %}status-online{% else %}status-offline{% endif %}" style="margin-right: 0.3rem; margin-top: 0.3rem;">
+                    ● {{ c.ip }}
+                </span>
+            {% else %}
+                No controller data registered
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="metric-card">
+        <div class="metric-title">Audited Fobs</div>
+        <div class="metric-value">
+            {% set total_audited = namespace(val=0) %}
+            {% for c in summary.controllers %}
+                {% set total_audited.val = total_audited.val + c.audited_count %}
+            {% endfor %}
+            {{ total_audited.val }}
+        </div>
+        <div class="metric-subtext">Statistical random sample size</div>
+    </div>
+
+    <div class="metric-card">
+        <div class="metric-title">Permission Mismatches</div>
+        <div class="metric-value" style="color: {% if summary.controllers and (summary.controllers | sum(attribute='mismatched_count')) > 0 %}var(--danger){% else %}var(--success){% endif %};">
+            {% set total_mismatches = namespace(val=0) %}
+            {% for c in summary.controllers %}
+                {% set total_mismatches.val = total_mismatches.val + c.mismatched_count %}
+            {% endfor %}
+            {{ total_mismatches.val }}
+        </div>
+        <div class="metric-subtext">Hardware vs Database discrepancies</div>
+    </div>
+</div>
+
+<!-- Charts Section -->
+<div class="charts-grid">
+    <div class="chart-card">
+        <h2>Hardware Integrity History</h2>
+        <div class="chart-container">
+            <canvas id="integrityChart"></canvas>
+        </div>
+    </div>
+
+    <div class="chart-card">
+        <h2>Discrepancies & Missing Fobs</h2>
+        <div class="chart-container">
+            <canvas id="discrepancyChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Metrics Audit Logs Table -->
+<div class="glass-card">
+    <h2>Recent Metric Collection Events</h2>
+    <div class="table-responsive mobile-cards">
+        <table>
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>Controller IP</th>
+                    <th>Metric Name</th>
+                    <th>Value</th>
+                    <th>Sync Phase / Details</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in summary.recent_logs %}
+                <tr>
+                    <td data-label="Timestamp" class="timestamp">{{ log.metric_time }}</td>
+                    <td data-label="Controller IP"><span class="fob-id-badge">{{ log.controller_ip or 'All' }}</span></td>
+                    <td data-label="Metric Name" style="font-weight: 600;">{{ log.metric_name }}</td>
+                    <td data-label="Value" style="font-weight: 700;">{{ log.metric_value }}</td>
+                    <td data-label="Details" class="timestamp">
+                        {% if log.metadata %}
+                            Phase: {{ log.metadata.get('sync_phase', 'N/A') }}
+                            {% if log.metadata.get('mismatched_fob_ids') %}
+                                | Mismatches: {{ log.metadata.get('mismatched_fob_ids') }}
+                            {% endif %}
+                        {% else %}
+                            -
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="no-data">No metric logs recorded yet. Run `collect_metrics` daemon to populate observability metrics.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', async () => {
+        try {
+            const res = await fetch('/api/metrics/timeseries?days=7');
+            const result = await res.json();
+            
+            if (result.status !== 'success' || !result.data) {
+                return;
+            }
+
+            const labels = result.data.labels || [];
+            const series = result.data.series || {};
+
+            // 1. Integrity Chart
+            const ctxIntegrity = document.getElementById('integrityChart').getContext('2d');
+            const integrityData = (series['integrity_score'] || labels.map(() => 1.0)).map(v => v > 1.0 ? v : (v * 100).toFixed(1));
+
+            new Chart(ctxIntegrity, {
+                type: 'line',
+                data: {
+                    labels: labels.length > 0 ? labels : ['Now'],
+                    datasets: [{
+                        label: 'Integrity Score (%)',
+                        data: integrityData.length > 0 ? integrityData : [100],
+                        borderColor: '#6366f1',
+                        backgroundColor: 'rgba(99, 102, 241, 0.15)',
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: 4,
+                        pointHoverRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                            ticks: { color: '#9ca3af' }
+                        },
+                        x: {
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                            ticks: { color: '#9ca3af' }
+                        }
+                    },
+                    plugins: {
+                        legend: { labels: { color: '#f3f4f6' } }
+                    }
+                }
+            });
+
+            // 2. Discrepancy Chart
+            const ctxDiscrepancy = document.getElementById('discrepancyChart').getContext('2d');
+            const mismatchData = series['mismatched_permissions_count'] || labels.map(() => 0);
+            const missingData = series['missing_fobs_count'] || labels.map(() => 0);
+
+            new Chart(ctxDiscrepancy, {
+                type: 'bar',
+                data: {
+                    labels: labels.length > 0 ? labels : ['Now'],
+                    datasets: [
+                        {
+                            label: 'Permission Mismatches',
+                            data: mismatchData,
+                            backgroundColor: 'rgba(239, 68, 68, 0.7)',
+                            borderColor: '#ef4444',
+                            borderWidth: 1
+                        },
+                        {
+                            label: 'Missing Fobs',
+                            data: missingData,
+                            backgroundColor: 'rgba(245, 158, 11, 0.7)',
+                            borderColor: '#f59e0b',
+                            borderWidth: 1
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                            ticks: { color: '#9ca3af', precision: 0 }
+                        },
+                        x: {
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                            ticks: { color: '#9ca3af' }
+                        }
+                    },
+                    plugins: {
+                        legend: { labels: { color: '#f3f4f6' } }
+                    }
+                }
+            });
+
+        } catch (err) {
+            console.error('Error initializing metrics charts:', err);
+        }
+    });
+</script>
+{% endblock %}

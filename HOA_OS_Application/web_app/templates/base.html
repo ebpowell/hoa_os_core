@@ -887,6 +887,9 @@
             <a href="{{ url_for('hoa_reservations') }}" class="nav-tab {% if request.path == url_for('hoa_reservations') %}active{% endif %}" style="border-color: rgba(168, 85, 247, 0.4); color: #d8b4fe;">
                 HOA Events
             </a>
+            <a href="{{ url_for('metrics') }}" class="nav-tab {% if request.path == url_for('metrics') %}active{% endif %}">
+                Observability Metrics
+            </a>
             {% endif %}
             <a href="{{ url_for('doors') }}" class="nav-tab {% if request.path == url_for('doors') %}active{% endif %}">
                 Remote Door Unlock

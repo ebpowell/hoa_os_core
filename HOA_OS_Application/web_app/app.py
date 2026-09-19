@@ -204,6 +204,36 @@ def logout():
     flash("You have been logged out.", "success")
     return redirect(url_for('login'))
 
+@app.route('/metrics')
+@login_required
+def metrics():
+    try:
+        summary = get_db_mgr().get_metrics_summary()
+        return render_template('metrics.html', summary=summary)
+    except Exception as e:
+        log_info(f"Web UI Error loading metrics page: {e}")
+        flash(f"Error loading observability metrics: {e}", "danger")
+        return render_template('metrics.html', summary={'latest_time': None, 'controllers': [], 'overall_integrity_score': 100.0, 'recent_logs': []})
+
+@app.route('/api/metrics/summary')
+@login_required
+def api_metrics_summary():
+    try:
+        summary = get_db_mgr().get_metrics_summary()
+        return jsonify({'status': 'success', 'data': summary})
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+@app.route('/api/metrics/timeseries')
+@login_required
+def api_metrics_timeseries():
+    try:
+        days = request.args.get('days', 7, type=int)
+        data = get_db_mgr().get_metrics_timeseries(days=days)
+        return jsonify({'status': 'success', 'data': data})
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
 @app.route('/')
 @login_required
 def index():

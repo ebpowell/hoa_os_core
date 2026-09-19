@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 CLI tool to collect door controller system metrics and run statistical audits.
-Writes results to door_controller.controller_metrics table for Grafana visualization.
+Writes results to door_controller.controller_metrics table for native web dashboard visualization.
 """
 
 import sys
@@ -66,7 +66,7 @@ def record_metric(cur, controller_ip, name, value, metadata=None):
 def collect_metrics_stats(sample_size=None, sample_percent=None, sync_phase="standalone", config=None, target_controller_url=None):
     """
     Collects door controller system metrics and runs statistical audits.
-    Writes results to door_controller.controller_metrics table for Grafana visualization.
+    Writes results to door_controller.controller_metrics table for native web dashboard visualization.
     
     :param sample_size: Minimum number of fobs to audit.
     :param sample_percent: Percentage of total fobs to audit.
