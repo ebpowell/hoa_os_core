@@ -26,6 +26,7 @@ from typing import List, Dict, Any
 
 from door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
 from door_controller.common_lib.data_manager import DataManager
+from door_controller.common_lib.api_client import ApiClient
 from door_controller.common_lib.fobs import key_fobs
 from door_controller.key_management_application.db_manager import FobDatabaseManager
 from door_controller.common_lib.controller_scheduler import ControllerScheduler
@@ -37,9 +38,9 @@ class AccessSynchronizer(ControllerScheduler):
     """
     Thread-safe AccessSynchronizer for multi-controller door operations.
     State variables like changes_made are encapsulated cleanly within method call-stacks.
-    Spawns thread-isolated instances per controller URL.
+    Spawns thread-isolated instances per controller URL and interfaces seamlessly with ApiClient / REST API.
     """
-    def __init__(self, username, password, config):
+    def __init__(self, username, password, config, api_client=None):
         if isinstance(config, str):
             config = {'settings': {'postgres_connect_string': config}}
         elif not isinstance(config, dict):
@@ -53,6 +54,7 @@ class AccessSynchronizer(ControllerScheduler):
         self.password = password
         self.db_mgr = db_mgr
         self.config = config
+        self.api_client = api_client or ApiClient(api_url=settings.get('api_url'))
         self.recovery_delay = settings.get('recovery_delay', 5)
         self.max_retries = settings.get('retry_attempts', 3)
         self.throttle_delay = settings.get('throttle_delay', 0.15)
@@ -118,6 +120,7 @@ class AccessSynchronizer(ControllerScheduler):
         """
         Executes synchronization for a single controller using database as single source of truth.
         All synchronization state (changes_made, batch index, queue) is stored in call-stack local variables.
+        Interfaces cleanly with ApiClient (REST API with hardware fallback).
         Returns the total verified count of changes made.
         """
         log_info(f"Starting synchronization for controller: {controller_url}")
@@ -154,7 +157,9 @@ class AccessSynchronizer(ControllerScheduler):
             retry_sleep = self.db_mgr.get_retry_sleep()
         else:
             retry_sleep = self.recovery_delay
+
         data_manager = DataManager(controller_url, self.username, self.password, retry_sleep)
+        api_client = self.api_client or ApiClient()
 
         if total_fobs == 0:
             log_info(f"No fobs to synchronize for controller: {controller_url}")
@@ -184,7 +189,7 @@ class AccessSynchronizer(ControllerScheduler):
 
                 rec_id = None
                 try:
-                    rec_id = data_manager.get_record_id(fob_id)
+                    rec_id = api_client.get_fob_record_id(fob_id, controller_url=controller_url, data_manager=data_manager)
                 except Exception as e:
                     log_error(f"Failed to check Fob {fob_id} existence on controller {controller_url}. Error: {e}")
                     
@@ -199,7 +204,7 @@ class AccessSynchronizer(ControllerScheduler):
                     current_perms_rows = data_manager.get_permissions_record(rec_id)
                     if current_perms_rows is None:
                         log_error(f"Could not retrieve permissions for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url}, purging")
-                        data_manager.del_fob(fob_id)
+                        api_client.delete_fob(fob_id, controller_url=controller_url, data_manager=data_manager)
                         continue
 
                     current_perms = {}
@@ -273,11 +278,16 @@ class AccessSynchronizer(ControllerScheduler):
 
                 try:
                     log_info(f"Follow-on pass: Adding Fob {fob_id} ({owner_name}) to controller {controller_url}...")
-                    add_fob_result = data_manager.add_fob(fob_id, owner_name)
+                    add_fob_result = api_client.add_fob(fob_id, owner_name, controller_url=controller_url, data_manager=data_manager)
                     time.sleep(self.recovery_delay)
 
-                    if add_fob_result and add_fob_result[1]:
+                    rec_id = None
+                    if isinstance(add_fob_result, dict):
+                        rec_id = add_fob_result.get('record_id')
+                    elif add_fob_result and len(add_fob_result) > 1:
                         rec_id = add_fob_result[1]
+
+                    if rec_id:
                         log_info(f"Fob:{fob_id} owned by: {owner_name} was added as record: {rec_id} to controller: {controller_url}")
                         
                         log_info(f"Updating permissions for record: {rec_id}")
@@ -311,7 +321,8 @@ class AccessSynchronizer(ControllerScheduler):
                 sync_instance = AccessSynchronizer(
                     username=self.username,
                     password=self.password,
-                    config=self.config
+                    config=self.config,
+                    api_client=self.api_client
                 )
                 if recurrence_interval is not None:
                     sync_instance.recurrence_interval = recurrence_interval
@@ -333,7 +344,8 @@ def start_thread_safe_scheduler(
     db_config: Dict[str, Any], 
     username: str, 
     password: str,
-    limit_changes: int = None
+    limit_changes: int = None,
+    api_client = None
 ) -> List[threading.Thread]:
     """
     Creates a brand-new, isolated AccessSynchronizer object for each thread.
@@ -345,7 +357,8 @@ def start_thread_safe_scheduler(
             sync_instance = AccessSynchronizer(
                 username=username,
                 password=password,
-                config=db_config
+                config=db_config,
+                api_client=api_client
             )
             sync_instance.run_controller_sync_loop(target_url, limit_changes=limit_changes)
 

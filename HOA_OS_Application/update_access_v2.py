@@ -1,17 +1,19 @@
 """
-BeSeenDoorController - Thread-Safe Access Synchronizer (v2 - REST API Driven)
+BeSeenDoorController - Thread-Safe Access Synchronizer (v2)
 
-This module provides a thread-safe implementation of AccessSynchronizer that
-interacts with door controllers by making REST API calls to the api.py endpoints
-rather than directly interfacing with controller hardware.
+This module provides a thread-safe implementation of AccessSynchronizer for
+synchronizing door controllers with database fobs and access rules based on
+the design patterns in documentation/threadsafe_logic.py.
 
-Thread Safety & API Design:
-1. REST API Integration: All hardware mutations (add fob, delete fob, set permissions,
-   get record ID, get permissions) are executed via REST API calls.
-2. Per-Thread Instance Isolation: Each controller synchronization thread operates
-   on its own isolated AccessSynchronizer instance.
-3. Call-Stack Isolation: All synchronization counters (changes_made, batch indexes,
-   fob queue lists) are strictly local variables within method stack frames.
+Thread Safety Design:
+1. Isolated State Pattern: All sync state (changes_made, batch index, queue) is kept
+   strictly as local, call-stack isolated variables. synchronize_access returns
+   the total count of verified changes.
+2. Unique Instance Per Thread: Each thread instantiates a dedicated AccessSynchronizer
+   object on its private memory heap, binding target URLs to default parameters
+   to avoid loop closure issues and guarantee zero state-sharing.
+3. Isolated DB Connections: Database operations acquire connection contexts
+   per-thread via self.db_mgr._get_connection().
 """
 
 import time
@@ -19,92 +21,26 @@ import os
 import re
 import threading
 import math
-import requests
 from datetime import datetime, date, timedelta
 from typing import List, Dict, Any
 
-from BeSeenDoorController.door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
-from HOA_OS.HOA_OS_Application.db_manager import FobDatabaseManager
-from BeSeenDoorController.door_controller.common_lib.controller_scheduler import ControllerScheduler
-from HOA_OS.HOA_OS_Application.collect_metrics import collect_metrics_stats
-from BeSeenDoorController.door_controller.common_lib.door_controller import ExternalSystemError
-
-
-class ControllerAPIClient:
-    """
-    API client adapter that communicates with the door controller via the REST API endpoints in api.py.
-    """
-    def __init__(self, controller_url: str, api_base_url: str = "http://localhost:5000/api", session=None):
-        self.controller_url = controller_url
-        self.api_base_url = api_base_url.rstrip('/')
-        self.session = session or requests.Session()
-
-    def get_record_id(self, fob_id: int):
-        url = f"{self.api_base_url}/fob/{fob_id}/record_id"
-        resp = self.session.get(url, params={'controller_url': self.controller_url})
-        if resp.status_code == 200:
-            data = resp.json()
-            return data.get('record_id')
-        elif resp.status_code == 404:
-            return None
-        else:
-            raise ExternalSystemError(status_code=resp.status_code, response_body=resp.text)
-
-    def add_fob(self, fob_id: int, owner_name: str):
-        url = f"{self.api_base_url}/fob"
-        payload = {
-            'fob_id': fob_id,
-            'owner_name': owner_name,
-            'controller_url': self.controller_url
-        }
-        resp = self.session.post(url, json=payload)
-        if resp.status_code in (200, 201):
-            data = resp.json()
-            record_id = data.get('record_id')
-            return [resp, record_id]
-        else:
-            raise ExternalSystemError(status_code=resp.status_code, response_body=resp.text)
-
-    def del_fob(self, fob_id: int):
-        url = f"{self.api_base_url}/fob/{fob_id}"
-        resp = self.session.delete(url, params={'controller_url': self.controller_url})
-        if resp.status_code == 200:
-            return resp
-        else:
-            raise ExternalSystemError(status_code=resp.status_code, response_body=resp.text)
-
-    def set_permissions(self, target_perms: List, record_id: int):
-        url = f"{self.api_base_url}/fob/permissions"
-        payload = {
-            'record_id': record_id,
-            'permissions': target_perms,
-            'controller_url': self.controller_url
-        }
-        resp = self.session.put(url, json=payload)
-        if resp.status_code == 200:
-            return resp
-        else:
-            raise ExternalSystemError(status_code=resp.status_code, response_body=resp.text)
-
-    def get_permissions_record(self, rec_id: int, fob_id: int = None):
-        target_fob = fob_id if fob_id is not None else rec_id
-        url = f"{self.api_base_url}/controller/fob/{target_fob}/permissions"
-        resp = self.session.get(url, params={'controller_url': self.controller_url})
-        if resp.status_code == 200:
-            data = resp.json()
-            return data.get('live_permissions')
-        elif resp.status_code == 404:
-            return None
-        else:
-            raise ExternalSystemError(status_code=resp.status_code, response_body=resp.text)
+from door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
+from door_controller.common_lib.data_manager import DataManager
+from door_controller.common_lib.api_client import ApiClient
+from door_controller.common_lib.fobs import key_fobs
+from door_controller.key_management_application.db_manager import FobDatabaseManager
+from door_controller.common_lib.controller_scheduler import ControllerScheduler
+from door_controller.key_management_application.collect_metrics import collect_metrics_stats
+from door_controller.common_lib.door_controller import ExternalSystemError
 
 
 class AccessSynchronizer(ControllerScheduler):
     """
-    Thread-safe AccessSynchronizer driven by REST API calls to api.py.
-    Spawns thread-isolated instances per controller URL.
+    Thread-safe AccessSynchronizer for multi-controller door operations.
+    State variables like changes_made are encapsulated cleanly within method call-stacks.
+    Spawns thread-isolated instances per controller URL and interfaces seamlessly with ApiClient / REST API.
     """
-    def __init__(self, username, password, config):
+    def __init__(self, username, password, config, api_client=None):
         if isinstance(config, str):
             config = {'settings': {'postgres_connect_string': config}}
         elif not isinstance(config, dict):
@@ -118,21 +54,20 @@ class AccessSynchronizer(ControllerScheduler):
         self.password = password
         self.db_mgr = db_mgr
         self.config = config
-        self.api_base_url = settings.get('api_base_url', 'http://localhost:5000/api')
+        self.api_client = api_client or ApiClient(api_url=settings.get('api_url'))
         self.recovery_delay = settings.get('recovery_delay', 5)
         self.max_retries = settings.get('retry_attempts', 3)
         self.throttle_delay = settings.get('throttle_delay', 0.15)
         self.max_batch_size = settings.get('max_batch_size', 10)
         self.num_batches = settings.get('num_batches')
-        self.api_client_class = ControllerAPIClient
         if hasattr(self.db_mgr, 'ensure_db_functions'):
             self.db_mgr.ensure_db_functions()
 
     def execute_action(self, controller_url: str, limit_changes=None):
         """
-        Executes synchronization using REST API requests and captures total changes.
+        Executes synchronization using thread-safe call-stack variables and captures total changes.
         """
-        log_info(f"Executing REST API synchronization for: {controller_url}")
+        log_info(f"Executing synchronization for: {controller_url}")
         total_changes = self.synchronize_access(
             controller_url,
             limit_changes=limit_changes,
@@ -183,11 +118,12 @@ class AccessSynchronizer(ControllerScheduler):
         throttle_delay=0.15
     ) -> int:
         """
-        Executes synchronization for a single controller by making REST API requests to api.py.
+        Executes synchronization for a single controller using database as single source of truth.
         All synchronization state (changes_made, batch index, queue) is stored in call-stack local variables.
+        Interfaces cleanly with ApiClient (REST API with hardware fallback).
         Returns the total verified count of changes made.
         """
-        log_info(f"Starting REST API synchronization for controller: {controller_url}")
+        log_info(f"Starting synchronization for controller: {controller_url}")
         
         changes_made = 0
         cidr = extract_cidr(controller_url)
@@ -217,7 +153,13 @@ class AccessSynchronizer(ControllerScheduler):
         total_fobs = len(db_fobs_keys)
         log_info(f"Postgres database fobs count: {total_fobs}")
         
-        api_client = self.api_client_class(controller_url, api_base_url=self.api_base_url)
+        if hasattr(self.db_mgr, 'get_retry_sleep'):
+            retry_sleep = self.db_mgr.get_retry_sleep()
+        else:
+            retry_sleep = self.recovery_delay
+
+        data_manager = DataManager(controller_url, self.username, self.password, retry_sleep)
+        api_client = self.api_client or ApiClient()
 
         if total_fobs == 0:
             log_info(f"No fobs to synchronize for controller: {controller_url}")
@@ -247,22 +189,22 @@ class AccessSynchronizer(ControllerScheduler):
 
                 rec_id = None
                 try:
-                    rec_id = api_client.get_record_id(fob_id)
+                    rec_id = api_client.get_fob_record_id(fob_id, controller_url=controller_url, data_manager=data_manager)
                 except Exception as e:
-                    log_error(f"Failed to check Fob {fob_id} existence on controller via API {controller_url}. Error: {e}")
+                    log_error(f"Failed to check Fob {fob_id} existence on controller {controller_url}. Error: {e}")
                     
                 if not rec_id:
-                    log_info(f"Record ID not found for Fob {fob_id}. Queueing for follow-on addition via API to controller {controller_url}.")
+                    log_info(f"Record ID not found for Fob {fob_id}. Queueing for follow-on addition to controller {controller_url}.")
                     owner = self.db_mgr.get_owner_for_fobid(fob_id)
                     owner_name = owner[:30] if owner else f"Fob {fob_id}"
                     fobs_to_add.append((fob_id, owner_name))
                     continue
 
                 try:
-                    current_perms_rows = api_client.get_permissions_record(rec_id, fob_id=fob_id)
+                    current_perms_rows = data_manager.get_permissions_record(rec_id)
                     if current_perms_rows is None:
-                        log_error(f"Could not retrieve permissions for Fob {fob_id} (Record ID {rec_id}) via API on controller {controller_url}, purging")
-                        api_client.del_fob(fob_id)
+                        log_error(f"Could not retrieve permissions for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url}, purging")
+                        api_client.delete_fob(fob_id, controller_url=controller_url, data_manager=data_manager)
                         continue
 
                     current_perms = {}
@@ -290,12 +232,12 @@ class AccessSynchronizer(ControllerScheduler):
                             limit_reached = True
                             break
                         log_info(f"ACL mismatch detected for Fob {fob_id} (Record ID {rec_id}) on {controller_url}. "
-                                 f"Current: {current_perms}, Expected: {expected_perms}. Syncing via REST API...")
-                        response = api_client.set_permissions(target_perms, rec_id)
+                                 f"Current: {current_perms}, Expected: {expected_perms}. Syncing...")
+                        response = data_manager.set_permissions(target_perms, rec_id)
                         if response is None:
                             raise ExternalSystemError(
                                 status_code=500, 
-                                response_body="API request failed. Connection failed with no response."
+                                response_body="Connection failed. Max retries reached with no response."
                             )
                         
                         status_code = getattr(response, 'status_code', 200)
@@ -309,16 +251,16 @@ class AccessSynchronizer(ControllerScheduler):
                             with conn.cursor() as cur:
                                 self.db_mgr.log_audit_action(
                                     cur, 'system', 'Sync ACL Rules',
-                                    f"Updated ACL rules for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url} to {target_perms} via REST API"
+                                    f"Updated ACL rules for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url} to {target_perms}"
                                 )
                             conn.commit()
 
                 except ExternalSystemError as e:
-                    print(f"Error updating permissions via API: {e} (Status: {e.status_code})")
+                    print(f"Error updating permissions: {e} (Status: {e.status_code})")
                     print(f"Response details: {e.response_body}")
                         
                 except Exception as e:
-                    log_error(f"Error syncing ACL rules for Fob {fob_id} via API on controller {controller_url}: {e}")
+                    log_error(f"Error syncing ACL rules for Fob {fob_id} on controller {controller_url}: {e}")
 
             if batch_idx < len(fob_batches) and not limit_reached:
                 log_info(f"Batch {batch_idx}/{len(fob_batches)} complete for {controller_url}. Pausing {self.recovery_delay} seconds for board recovery. Total permissions Changes Made {changes_made}")
@@ -326,7 +268,7 @@ class AccessSynchronizer(ControllerScheduler):
 
         # Process follow-on missing fob additions after existing fob ACL sync completes
         if fobs_to_add and not limit_reached:
-            log_info(f"Main sync complete. Processing {len(fobs_to_add)} missing fob(s) in follow-on pass via API for controller {controller_url}...")
+            log_info(f"Main sync complete. Processing {len(fobs_to_add)} missing fob(s) in follow-on pass for controller {controller_url}...")
             time.sleep(self.recovery_delay)
 
             for fob_id, owner_name in fobs_to_add:
@@ -335,28 +277,33 @@ class AccessSynchronizer(ControllerScheduler):
                     break
 
                 try:
-                    log_info(f"Follow-on pass via REST API: Adding Fob {fob_id} ({owner_name}) to controller {controller_url}...")
-                    add_fob_result = api_client.add_fob(fob_id, owner_name)
+                    log_info(f"Follow-on pass: Adding Fob {fob_id} ({owner_name}) to controller {controller_url}...")
+                    add_fob_result = api_client.add_fob(fob_id, owner_name, controller_url=controller_url, data_manager=data_manager)
                     time.sleep(self.recovery_delay)
 
-                    if add_fob_result and add_fob_result[1]:
+                    rec_id = None
+                    if isinstance(add_fob_result, dict):
+                        rec_id = add_fob_result.get('record_id')
+                    elif add_fob_result and len(add_fob_result) > 1:
                         rec_id = add_fob_result[1]
-                        log_info(f"Fob:{fob_id} owned by: {owner_name} was added as record: {rec_id} via API to controller: {controller_url}")
+
+                    if rec_id:
+                        log_info(f"Fob:{fob_id} owned by: {owner_name} was added as record: {rec_id} to controller: {controller_url}")
                         
-                        log_info(f"Updating permissions via API for record: {rec_id}")
+                        log_info(f"Updating permissions for record: {rec_id}")
                         expected_perms = self.get_expected_permissions(fob_id, cidr)
                         target_perms_new = [(door_no, expected_perms.get(door_no, False)) for door_no in (1, 2, 3, 4)]
-                        response = api_client.set_permissions(target_perms_new, rec_id)
+                        response = data_manager.set_permissions(target_perms_new, rec_id)
                         changes_made += 1
                         time.sleep(self.recovery_delay)
                     else:
-                        log_error(f"Fob {fob_id} addition returned no record ID via API on controller {controller_url}.")
+                        log_error(f"Fob {fob_id} addition returned no record ID on controller {controller_url}.")
                 except ExternalSystemError as e:
-                    log_error(f"ExternalSystemError adding Fob {fob_id} via API on {controller_url}: Status {e.status_code}")
+                    log_error(f"ExternalSystemError adding Fob {fob_id} on {controller_url}: Status {e.status_code}")
                 except Exception as e:
-                    log_error(f"Error adding Fob {fob_id} in follow-on pass via API on controller {controller_url}: {e}")
+                    log_error(f"Error adding Fob {fob_id} in follow-on pass on controller {controller_url}: {e}")
 
-        log_info(f"Finished REST API synchronization for controller: {controller_url}. Total changes made: {changes_made}")
+        log_info(f"Finished synchronization for controller: {controller_url}. Total changes made: {changes_made}")
         return changes_made
 
     def start_scheduler_threads(self, controller_urls: List[str], recurrence_interval=None, limit_changes=None) -> List[threading.Thread]:
@@ -368,14 +315,18 @@ class AccessSynchronizer(ControllerScheduler):
             
         threads = []
         for url in controller_urls:
+            # Bind target_url=url to avoid late-binding closure issues in the loop
             def thread_target(target_url=url):
+                # Dedicated instance created on this thread's private memory heap
                 sync_instance = AccessSynchronizer(
                     username=self.username,
                     password=self.password,
-                    config=self.config
+                    config=self.config,
+                    api_client=self.api_client
                 )
                 if recurrence_interval is not None:
                     sync_instance.recurrence_interval = recurrence_interval
+                # Run the schedule check loop isolated within this instance
                 sync_instance.run_controller_sync_loop(target_url, limit_changes=limit_changes)
 
             t = threading.Thread(
@@ -393,7 +344,8 @@ def start_thread_safe_scheduler(
     db_config: Dict[str, Any], 
     username: str, 
     password: str,
-    limit_changes: int = None
+    limit_changes: int = None,
+    api_client = None
 ) -> List[threading.Thread]:
     """
     Creates a brand-new, isolated AccessSynchronizer object for each thread.
@@ -405,7 +357,8 @@ def start_thread_safe_scheduler(
             sync_instance = AccessSynchronizer(
                 username=username,
                 password=password,
-                config=db_config
+                config=db_config,
+                api_client=api_client
             )
             sync_instance.run_controller_sync_loop(target_url, limit_changes=limit_changes)
 
@@ -430,14 +383,14 @@ def main(argv=None):
         else:
             argv = sys.argv[1:]
             
-    parser = argparse.ArgumentParser(description="Synchronize door controllers via REST API with database fobs and ACLs.")
+    parser = argparse.ArgumentParser(description="Synchronize door controllers with database fobs and ACLs.")
     parser.add_argument("-d", "--daemon", action="store_true", help="Run as a daemon scheduling periodic updates.")
     parser.add_argument("-l", "--limit-changes", type=int, default=None, help="Limit the number of mutating changes applied per controller.")
     parser.add_argument("-c", "--config", type=str, default=None, help="Path to configuration file (optional).")
 
     args = parser.parse_args(argv)
 
-    log_info("Starting global door controller REST API synchronization routine.")
+    log_info("Starting global door controller synchronization routine.")
     if args.config:
         config = load_config(args.config)
     else:
@@ -499,7 +452,7 @@ def main(argv=None):
         for t in threads:
             t.join()
             
-        log_info("Global door controller REST API synchronization routine completed.")
+        log_info("Global door controller synchronization routine completed.")
 
 
 if __name__ == '__main__':
