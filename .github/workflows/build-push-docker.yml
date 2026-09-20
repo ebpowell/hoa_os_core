@@ -12,7 +12,6 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  CLI_TOOLS_IMAGE: ${{ github.repository }}/cli-synch-tools
   KEY_MGMT_IMAGE: ${{ github.repository }}/key-management-app
   POSTGRES_IMAGE: ${{ github.repository }}/postgres
 
@@ -26,11 +25,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - name: CLI Synchronization Tools
-            # dockerfile: door_controller/cli_synch_tools/Dockerfile
-            dockerfile:  Dockerfile.cli-tools
-            image_name: cli-synch-tools
-            context: .
           - name: Key Management Application
             # dockerfile: door_controller/key_management_application/Dockerfile
             dockerfile: Dockerfile.key-mgmt-app
