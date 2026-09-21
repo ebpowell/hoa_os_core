@@ -1,0 +1,14 @@
+[console_scripts]
+BeSeen_driver = door_controller.cli_synch_tools.BeSeen_driver:main
+BeSeen_web = HOA_OS_Application.web_app.app:main
+collect_metrics = HOA_OS_Application.collect_metrics:main
+deploy_triggers = HOA_OS_Application.deploy_triggers:main
+get_acl_from_controller = door_controller.cli_synch_tools.get_acl_from_controller:main
+get_foblist_from_controller = door_controller.cli_synch_tools.get_foblist_from_controller:main
+get_swipes = door_controller.cli_synch_tools.get_swipes:main
+hoa_os_web = HOA_OS_Application.web_app.app:main
+list_fobs = door_controller.cli_synch_tools.list_fobs_simple:main
+list_fobs_simple = door_controller.cli_synch_tools.list_fobs_simple:main
+sync_controller = HOA_OS_Application.update_access_v2:main
+trim_fobs = HOA_OS_Application.trim_fobs:main
+update_access = HOA_OS_Application.update_access_v2:main
