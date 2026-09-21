@@ -11,7 +11,7 @@ try:
 except ImportError:
     GOOGLE_API_AVAILABLE = False
 
-from door_controller.common_lib.utils import log_info, load_config, log_error
+from BeSeenDoorController.door_controller.common_lib.utils import log_info, load_config, log_error
 
 logger = logging.getLogger(__name__)
 

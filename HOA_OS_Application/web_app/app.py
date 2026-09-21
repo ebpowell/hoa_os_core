@@ -141,7 +141,7 @@ def trigger_gcal_sync(reservation_id, action='sync'):
     """
     try:
         try:
-            from BeSeenDoorController.door_controller.common_lib.gcal_sync import GoogleCalendarSync
+            from GCal_Integration.gcal_sync import GoogleCalendarSync
         except ModuleNotFoundError:
             from door_controller.common_lib.gcal_sync import GoogleCalendarSync
         syncer = GoogleCalendarSync()
@@ -1342,11 +1342,75 @@ def calendar_embed():
             next_month=next_month,
             current_date_str=now.strftime('%Y-%m-%d'),
             reservations_by_date=reservations_by_date,
-            embed_theme=theme
         )
     except Exception as e:
         log_info(f"Web UI Error: Failed to load embedded calendar view. {e}")
         return f"Error loading calendar embed: {e}", 500
+
+@app.route('/ledger', methods=['GET', 'POST'])
+@login_required
+def ledger():
+    if request.method == 'POST':
+        tx_date = request.form.get('tx_date', '').strip()
+        payee = request.form.get('payee', '').strip()
+        dr_account = request.form.get('dr_account', '').strip()
+        cr_account = request.form.get('cr_account', '').strip()
+        dr_amount_str = request.form.get('dr_amount', '').strip()
+        notes = request.form.get('notes', '').strip()
+
+        if not payee or not dr_account or not cr_account or not dr_amount_str:
+            flash("Payee, Debit/Credit accounts, and Amount are required.", "warning")
+            return redirect(url_for('ledger'))
+
+        try:
+            dr_amount = float(dr_amount_str)
+            from HOA_OS_Application.lib.ledger_manager import Posting
+            postings = [
+                Posting(dr_account, dr_amount),
+                Posting(cr_account, -dr_amount)
+            ]
+            username = session.get('username', 'system')
+            tx_id = get_db_mgr().add_ledger_transaction(
+                date_str=tx_date if tx_date else None,
+                payee=payee,
+                postings=postings,
+                notes=notes,
+                username=username
+            )
+            flash(f"Recorded balanced double-entry transaction #{tx_id} successfully.", "success")
+        except ValueError as ve:
+            flash(f"Validation error: {ve}", "danger")
+        except Exception as e:
+            log_info(f"Web UI Error: Failed to add ledger transaction: {e}")
+            flash(f"Database error: {e}", "danger")
+
+        return redirect(url_for('ledger'))
+
+    try:
+        account_filter = request.args.get('account')
+        transactions = get_db_mgr().list_ledger_transactions(account_filter=account_filter)
+        summary = get_db_mgr().get_ledger_financial_summary()
+        from HOA_OS_Application.lib.ledger_manager import DEFAULT_ACCOUNTS
+        return render_template(
+            'ledger.html',
+            transactions=transactions,
+            summary=summary,
+            accounts=DEFAULT_ACCOUNTS,
+            account_filter=account_filter
+        )
+    except Exception as e:
+        log_info(f"Web UI Error: Failed to load ledger page: {e}")
+        flash(f"Error loading financial ledger: {e}", "danger")
+        return render_template('ledger.html', transactions=[], summary={}, accounts=[], account_filter=None)
+
+@app.route('/api/ledger/summary')
+@login_required
+def api_ledger_summary():
+    try:
+        summary = get_db_mgr().get_ledger_financial_summary()
+        return jsonify(summary)
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 def main(args=None):
     import argparse

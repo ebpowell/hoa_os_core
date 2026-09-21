@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+
+{% block title %}Financial Ledger - BeSeen Door Controller{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2>Financial Ledger & Double-Entry Accounting</h2>
+    <p class="text-muted">Record and view double-entry financial journal transactions for HOA operating and reserve accounts.</p>
+
+    <!-- Summary Cards -->
+    <div class="row mb-4">
+        <div class="col-md-4">
+            <div class="card text-white bg-primary mb-3">
+                <div class="card-header">Checking Balance</div>
+                <div class="card-body">
+                    <h4 class="card-title">${{ "%.2f"|format(summary.get('checking_balance', 0.0)) }}</h4>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card text-white bg-warning mb-3">
+                <div class="card-header">Escrow Liability Balance</div>
+                <div class="card-body">
+                    <h4 class="card-title">${{ "%.2f"|format(summary.get('escrow_balance', 0.0)) }}</h4>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card text-white bg-success mb-3">
+                <div class="card-header">Total Income</div>
+                <div class="card-body">
+                    <h4 class="card-title">${{ "%.2f"|format(summary.get('total_income', 0.0)) }}</h4>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Record Transaction Form -->
+    <div class="card mb-4">
+        <div class="card-header">Record Ledger Transaction</div>
+        <div class="card-body">
+            <form method="POST" action="{{ url_for('ledger') }}">
+                <div class="row">
+                    <div class="col-md-3 mb-3">
+                        <label for="tx_date" class="form-label">Date</label>
+                        <input type="date" class="form-control" id="tx_date" name="tx_date">
+                    </div>
+                    <div class="col-md-5 mb-3">
+                        <label for="payee" class="form-label">Payee / Description</label>
+                        <input type="text" class="form-control" id="payee" name="payee" placeholder="e.g. Security Deposit Escrow - Smith" required>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label for="dr_amount" class="form-label">Amount ($)</label>
+                        <input type="number" step="0.01" class="form-control" id="dr_amount" name="dr_amount" placeholder="150.00" required>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label for="dr_account" class="form-label">Debit Account (+)</label>
+                        <select class="form-select" id="dr_account" name="dr_account" required>
+                            {% for acc in accounts %}
+                            <option value="{{ acc.name }}">{{ acc.name }} ({{ acc.type }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label for="cr_account" class="form-label">Credit Account (-)</label>
+                        <select class="form-select" id="cr_account" name="cr_account" required>
+                            {% for acc in accounts %}
+                            <option value="{{ acc.name }}">{{ acc.name }} ({{ acc.type }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label for="notes" class="form-label">Notes / Check Number</label>
+                    <input type="text" class="form-control" id="notes" name="notes" placeholder="Optional notes">
+                </div>
+                <button type="submit" class="btn btn-primary">Record Balanced Transaction</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Transaction Journal -->
+    <div class="card">
+        <div class="card-header">Ledger Journal Entries</div>
+        <div class="card-body">
+            {% if transactions %}
+            <div class="table-responsive">
+                <table class="table table-striped table-hover">
+                    <thead>
+                        <tr>
+                            <th>Tx ID</th>
+                            <th>Date</th>
+                            <th>Payee</th>
+                            <th>Postings</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for tx in transactions %}
+                        <tr>
+                            <td>#{{ tx.tx_id }}</td>
+                            <td>{{ tx.date }}</td>
+                            <td><strong>{{ tx.payee }}</strong></td>
+                            <td>
+                                {% for p in tx.postings %}
+                                <div><small>{{ p.account_name }}: <code>${{ "%.2f"|format(p.amount) }}</code></small></div>
+                                {% endfor %}
+                            </td>
+                            <td>{{ tx.notes }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted">No journal transactions recorded yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
