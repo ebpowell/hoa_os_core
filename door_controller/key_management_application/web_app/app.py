@@ -3,7 +3,7 @@ import calendar
 import datetime
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify
-from door_controller.key_management_application.db_manager import FobDatabaseManager
+from HOA_OS_Application.lib.db_manager import FobDatabaseManager
 from door_controller.common_lib.utils import log_info, load_config
 
 app = Flask(__name__)

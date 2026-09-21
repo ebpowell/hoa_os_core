@@ -7,7 +7,7 @@ Writes results to door_controller.controller_metrics table for Grafana visualiza
 import sys
 import os
 import random
-import json
+# import json
 import argparse
 import psycopg2
 from psycopg2.extras import Json
