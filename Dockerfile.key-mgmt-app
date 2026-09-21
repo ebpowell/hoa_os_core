@@ -1,32 +1,33 @@
 # Stage 1: Builder
 FROM python:3.12-slim AS builder
 
-# Add Timezone data package & Install system build dependencies for scikit-build/C extensions
+# Install system build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     cmake \
     && rm -rf /var/lib/apt/lists/*
 
-# Add Timezone data package
-# RUN apt-get update && apt-get install -y tzdata
-# Set environment variables for Python in the container
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-
-# Set the working directory inside the container
 WORKDIR /app
 
-# Copy requirements and install dependencies
+# Copy requirements and install Python dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && \
     rm -rf /root/.cache/pip
 
-# Copy the Python package source code and setup.py
+# Copy application packages and setup configuration
+COPY HOA_OS_Application /app/HOA_OS_Application
 COPY door_controller /app/door_controller
+COPY BeSeenDoorController /app/BeSeenDoorController
+COPY DocumentProcessing /app/DocumentProcessing
+COPY GCal_Integration /app/GCal_Integration
+COPY PaymentProcessing /app/PaymentProcessing
+COPY gcalendar_event.py /app/gcalendar_event.py
 COPY setup.py /app/setup.py
 
-# Install the package using setuptools
+# Install package using setuptools
 RUN pip install --no-cache-dir .
 
 # Stage 2: Production Runtime
@@ -37,22 +38,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Create a non-root user for security and create necessary folders
+# Create non-root user and application directories
 RUN adduser --system --group doorcontroller && \
     mkdir -p /app/data /app/config /app/log /app/certs && \
     chown -R doorcontroller:doorcontroller /app
 
-# Switch to the non-root user
 USER doorcontroller
 
-# Copy the installed Python dependencies and package from the builder
+# Copy installed dependencies and console executables from builder
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
+COPY --from=builder /usr/local/bin /usr/local/bin
 
-# Copy the Flask Web GUI console script executable
-COPY --from=builder /usr/local/bin/BeSeen_web /usr/local/bin/
-
-# Expose Flask web application port
 EXPOSE 5000
 
-# Run the Web GUI
 CMD ["BeSeen_web"]

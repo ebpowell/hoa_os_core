@@ -5,8 +5,6 @@ setup(
     name='BeSeen Door Controller - HOA Tools',
     version='0.2',
     packages=find_packages(),
-    # List external dependencies from requirements.txt
-    # install_requires=install_requires,
 
     entry_points={
         'console_scripts': [
@@ -16,22 +14,23 @@ setup(
             'list_fobs_simple=door_controller.cli_synch_tools.list_fobs_simple:main',
             'list_fobs=door_controller.cli_synch_tools.list_fobs_simple:main',
             'BeSeen_driver=door_controller.cli_synch_tools.BeSeen_driver:main',
-            'BeSeen_web=door_controller.key_management_application.web_app.app:main',
-            'sync_controller=door_controller.key_management_application.update_access:main',
-            'trim_fobs=door_controller.key_management_application.trim_fobs:main',
-            'update_access=door_controller.key_management_application.update_access:main',
-            'deploy_triggers=door_controller.key_management_application.deploy_triggers:main',
-            'collect_metrics=door_controller.key_management_application.collect_metrics:main'
+            'BeSeen_web=HOA_OS_Application.web_app.app:main',
+            'sync_controller=HOA_OS_Application.update_access_v2:main',
+            'trim_fobs=HOA_OS_Application.trim_fobs:main',
+            'update_access=HOA_OS_Application.update_access_v2:main',
+            'deploy_triggers=HOA_OS_Application.deploy_triggers:main',
+            'collect_metrics=HOA_OS_Application.collect_metrics:main'
         ]
     },
     package_data={
+        'HOA_OS_Application.web_app': ['templates/*.html'],
         'door_controller.key_management_application.web_app': ['templates/*.html'],
     },
     include_package_data=True,
     python_requires='>=3.8',
-    url='https://github.com/ebpowell/BeSeenDoorController',
+    url='https://github.com/ebpowell/HOA_OS',
     license='GPL-v2',
     author='ebpowell',
     author_email='ebpowell.chip@gmail.com',
-    description='Simplified, HOA Focused toolset for managing door acccess using the BeSeen Door Controller board.'
+    description='Simplified, HOA Focused toolset for managing door access using the BeSeen Door Controller board.'
 )
