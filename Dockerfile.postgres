@@ -8,7 +8,6 @@ RUN pip install --no-cache-dir -r requirements_pg.txt --break-system-packages
 
 # Copy application packages and setup configuration
 COPY HOA_OS_Application /app/HOA_OS_Application
-COPY door_controller /app/door_controller
 COPY BeSeenDoorController /app/BeSeenDoorController
 COPY DocumentProcessing /app/DocumentProcessing
 COPY GCal_Integration /app/GCal_Integration
