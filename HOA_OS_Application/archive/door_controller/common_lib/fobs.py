@@ -4,7 +4,7 @@ import time
 import datetime
 from urllib import response
 from HOA_OS_Application.lib.door_controller import door_controller
-from door_controller.common_lib.utils import log_info, log_error
+from HOA_OS_Application.archive.door_controller.common_lib.utils import log_info, log_error
 
 
 class key_fobs(door_controller):

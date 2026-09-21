@@ -4,7 +4,7 @@ import logging
 import requests
 
 # Assuming local system logging utilities
-from door_controller.common_lib.utils import log_info, log_error, log_warning
+from HOA_OS_Application.archive.door_controller.common_lib.utils import log_info, log_error, log_warning
 
 def synchronize_access(
     self, 

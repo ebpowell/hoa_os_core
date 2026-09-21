@@ -21,7 +21,7 @@ class FobDatabaseManager:
         if FobDatabaseManager._functions_ensured:
             return
         else:
-            import door_controller.key_management_application.deploy_triggers as deploy_triggers
+            import HOA_OS_Application.archive.door_controller.key_management_application.deploy_triggers as deploy_triggers
             deploy_triggers.deploy(self.conn_str, mode=1)  # mode=1 for function-only deployment
             FobDatabaseManager._functions_ensured = True
             return
@@ -1721,7 +1721,7 @@ class FobDatabaseManager:
         """
         Adds a balanced double-entry ledger transaction.
         """
-        from door_controller.key_management_application.ledger_manager import Transaction, Posting
+        from HOA_OS_Application.archive.door_controller.key_management_application.ledger_manager import Transaction, Posting
         
         self._create_ledger_tables()
         tx = Transaction(payee=payee, postings=postings, date=date_str, notes=notes)
@@ -1753,7 +1753,7 @@ class FobDatabaseManager:
         """
         Instantiates LedgerEngine populated with all transactions from DB.
         """
-        from door_controller.key_management_application.ledger_manager import LedgerEngine, Transaction
+        from HOA_OS_Application.archive.door_controller.key_management_application.ledger_manager import LedgerEngine, Transaction
         engine = LedgerEngine()
         tx_list = self.list_ledger_transactions()
         for t in tx_list:

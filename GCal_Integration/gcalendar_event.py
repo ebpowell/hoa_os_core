@@ -12,9 +12,9 @@ import sys
 import json
 import argparse
 import logging
-from door_controller.common_lib.gcal_sync import GoogleCalendarSync, GOOGLE_API_AVAILABLE
+from HOA_OS_Application.archive.door_controller.common_lib.gcal_sync import GoogleCalendarSync, GOOGLE_API_AVAILABLE
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
-from door_controller.common_lib.utils import load_config
+from HOA_OS_Application.archive.door_controller.common_lib.utils import load_config
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 

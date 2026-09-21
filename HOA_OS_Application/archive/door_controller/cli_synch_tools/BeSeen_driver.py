@@ -2,9 +2,9 @@ import sys
 import argparse
 import time
 from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
-from door_controller.common_lib.utils import log_info, get_current_timestamp, load_config
-from door_controller import __version__
-from door_controller.common_lib.pg_database import postgres
+from HOA_OS_Application.archive.door_controller.common_lib.utils import log_info, get_current_timestamp, load_config
+from HOA_OS_Application.archive.door_controller import __version__
+from HOA_OS_Application.archive.door_controller.common_lib.pg_database import postgres
 
 class FobManager:
     def __init__(self):

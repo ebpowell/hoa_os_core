@@ -1,8 +1,8 @@
 
 import time
-from door_controller.common_lib.fobs import key_fobs
-from door_controller.common_lib.swipes import fob_swipes
-from door_controller.common_lib.utils import log_info, log_error
+from HOA_OS_Application.archive.door_controller.common_lib.fobs import key_fobs
+from HOA_OS_Application.archive.door_controller.common_lib.swipes import fob_swipes
+from HOA_OS_Application.archive.door_controller.common_lib.utils import log_info, log_error
 
 
 class ww_data_extractor:

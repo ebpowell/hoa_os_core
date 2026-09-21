@@ -4,7 +4,7 @@ import datetime
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
-from door_controller.common_lib.utils import log_info, load_config
+from HOA_OS_Application.archive.door_controller.common_lib.utils import log_info, load_config
 
 app = Flask(__name__)
 # Secret key is required for session and flash messaging.
@@ -13,7 +13,7 @@ app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'beseen_secret_key_123!_chan
 try:
     from door_controller.api import api_bp
 except ModuleNotFoundError:
-    from door_controller.key_management_application.api import api_bp
+    from HOA_OS_Application.archive.door_controller.key_management_application.api import api_bp
 app.register_blueprint(api_bp)
 
 def get_ssl_config(cli_args=None):
@@ -127,7 +127,7 @@ def trigger_gcal_sync(reservation_id, action='sync'):
     Supports action='sync' (insert/update) or action='delete'.
     """
     try:
-        from door_controller.common_lib.gcal_sync import GoogleCalendarSync
+        from HOA_OS_Application.archive.door_controller.common_lib.gcal_sync import GoogleCalendarSync
         syncer = GoogleCalendarSync()
         if not syncer.is_application_sync_enabled():
             log_info(f"Web UI GCal Sync Notice: Application-level sync is disabled by configuration (sync_mode='{syncer.sync_mode}').")
@@ -1010,7 +1010,7 @@ def doors():
 def unlock_door_route(door_id):
     try:
         from door_controller.common_lib.data_manager import DataManager
-        from door_controller.common_lib.utils import load_config
+        from HOA_OS_Application.archive.door_controller.common_lib.utils import load_config
         
         doors_info = get_db_mgr().get_door_details()
         target_door = next((d for d in doors_info if d['door_id'] == door_id), None)
@@ -1119,7 +1119,7 @@ def ledger_view():
         account_filter = request.args.get('account', '').strip()
         tx_list = get_db_mgr().list_ledger_transactions(account_filter=account_filter)
         summary = get_db_mgr().get_ledger_financial_summary()
-        from door_controller.key_management_application.ledger_manager import DEFAULT_ACCOUNTS
+        from HOA_OS_Application.archive.door_controller.key_management_application.ledger_manager import DEFAULT_ACCOUNTS
         return render_template(
             'ledger.html',
             transactions=tx_list,

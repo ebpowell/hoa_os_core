@@ -22,8 +22,8 @@ if project_path not in sys.path:
 
 os.environ['APP_CONFIG_DIR'] = os.path.join(project_path, 'config')
 
-from door_controller.common_lib.utils import load_config, log_info, log_error
-from door_controller.common_lib.data_manager import DataManager
+from HOA_OS_Application.archive.door_controller.common_lib.utils import load_config, log_info, log_error
+from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
 
 def ensure_metrics_table_exists(cur):
     """Ensure the controller_metrics table exists in the database."""

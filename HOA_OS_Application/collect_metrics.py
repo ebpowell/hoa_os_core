@@ -7,7 +7,6 @@ Writes results to door_controller.controller_metrics table for native web dashbo
 import sys
 import os
 import random
-import json
 import argparse
 import psycopg2
 from psycopg2.extras import Json
@@ -22,7 +21,7 @@ if project_path not in sys.path:
 
 os.environ['APP_CONFIG_DIR'] = os.path.join(project_path, 'config')
 
-from door_controller.common_lib.utils import load_config, log_info, log_error
+from HOA_OS_Application.archive.door_controller.common_lib.utils import load_config, log_info, log_error
 from door_controller.common_lib.data_manager import DataManager
 
 def ensure_metrics_table_exists(cur):

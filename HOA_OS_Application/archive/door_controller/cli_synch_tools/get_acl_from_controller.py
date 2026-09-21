@@ -1,9 +1,9 @@
 
 import time
-from door_controller.common_lib.pg_database import postgres
-from door_controller.common_lib.data_extractor import ww_data_extractor
-from door_controller.common_lib.utils import log_info, get_current_timestamp, load_config
-from door_controller import __version__ # Access package version
+from HOA_OS_Application.archive.door_controller.common_lib.pg_database import postgres
+from HOA_OS_Application.archive.door_controller.common_lib.data_extractor import ww_data_extractor
+from HOA_OS_Application.archive.door_controller.common_lib.utils import log_info, get_current_timestamp, load_config
+from HOA_OS_Application.archive.door_controller import __version__ # Access package version
 
 def main():
 

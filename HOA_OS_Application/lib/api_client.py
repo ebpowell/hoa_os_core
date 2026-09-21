@@ -9,7 +9,7 @@ If the remote REST API HTTP service is unreachable, automatically falls back to 
 import os
 import requests
 from BeSeenDoorController.door_controller.common_lib.utils import load_config, log_info, log_error
-from data_manager import DataManager
+from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
 
 
 class ApiClient:
