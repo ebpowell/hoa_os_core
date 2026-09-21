@@ -4,10 +4,10 @@ import re
 import threading
 from datetime import datetime, date, timedelta
 
-from door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
-from door_controller.common_lib.data_manager import DataManager
-from door_controller.common_lib.fobs import key_fobs
-from door_controller.common_lib.pg_database import postgres
+from BeSeenDoorController.door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
+from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
+from BeSeenDoorController.door_controller.common_lib.fobs import key_fobs
+from BeSeenDoorController.door_controller.common_lib.pg_database import postgres
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
 from HOA_OS_Application.lib.controller_scheduler import ControllerScheduler
 
