@@ -1,6 +1,6 @@
-requests
-#requests.auth
-requests.html
+# requests
+# #requests.auth
+# requests.html
 psycopg2-binary
 PyYaml
 pyOpenSSL
