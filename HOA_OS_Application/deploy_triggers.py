@@ -51,15 +51,19 @@ def get_sql_files(init_dir):
     sql_files.sort()
     return [os.path.join(init_dir, f) for f in sql_files]
 
-def deploy(conn_str, mode=0):
+def deploy(conn_str=None, mode=0):
     """
     Reads all SQL scripts in the 'init' folder sequentially and deploys them to the database configured in config.yaml.
     """
     print("Database Trigger & Observability Deployment Tool")
     print("================================================")
     
-  
-    # 2. Locate SQL script files in the init directory
+    if not conn_str:
+        config = load_config() or {}
+        conn_str = config.get('settings', {}).get('postgres_connect_string')
+        if not conn_str:
+            print("Error: 'postgres_connect_string' not found in config.", file=sys.stderr)
+            sys.exit(1)
     init_dir = find_init_dir()
     if not init_dir:
         print("Error: Could not locate 'init' directory.", file=sys.stderr)

@@ -12,7 +12,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  KEY_MGMT_IMAGE: ${{ github.repository }}/key-management-app
+  HOA_OS_IMAGE: ${{ github.repository }}/hoa-os-app
   POSTGRES_IMAGE: ${{ github.repository }}/postgres
 
 jobs:
@@ -25,17 +25,14 @@ jobs:
     strategy:
       matrix:
         include:
-          - name: Key Management Application
-            # dockerfile: door_controller/key_management_application/Dockerfile
-            dockerfile: Dockerfile.key-mgmt-app
-            image_name: key-management-app
+          - name: HOA OS Application
+            dockerfile: Dockerfile.hoa-os-app
+            image_name: hoa-os-app
             context: .
-          - name: POstgres backend
-            # dockerfile: door_controller/key_management_application/Dockerfile
+          - name: Postgres backend
             dockerfile: Dockerfile.postgres
             image_name: postgres
             context: .
-            
 
     steps:
       - name: Checkout code
@@ -86,12 +83,8 @@ jobs:
         run: |
           echo "✅ Docker images built and pushed successfully!"
           echo ""
-          echo "CLI Synchronization Tools:"
-          echo "  ghcr.io/${{ github.repository }}/cli-synch-tools:latest"
-          echo "  Platforms: linux/amd64, linux/arm64"
-          echo ""
-          echo "Key Management Application:"
-          echo "  ghcr.io/${{ github.repository }}/key-management-app:latest"
+          echo "HOA OS Application:"
+          echo "  ghcr.io/${{ github.repository }}/hoa-os-app:latest"
           echo "  Platforms: linux/amd64, linux/arm64"
           echo "Postgres:"
           echo "  ghcr.io/${{ github.repository }}/postgres:latest"

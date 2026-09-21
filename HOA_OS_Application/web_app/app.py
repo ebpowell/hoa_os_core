@@ -17,10 +17,15 @@ app = Flask(__name__)
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'beseen_secret_key_123!_change_me')
 
 try:
-    from door_controller.api import api_bp
+    from BeSeenDoorController.door_controller.api import api_bp
 except ModuleNotFoundError:
-    from HOA_OS_Application.archive.door_controller.key_management_application.api import api_bp
-app.register_blueprint(api_bp)
+    try:
+        from door_controller.api import api_bp
+    except ModuleNotFoundError:
+        api_bp = None
+
+if api_bp:
+    app.register_blueprint(api_bp)
 
 def get_ssl_config(cli_args=None):
     """
@@ -111,6 +116,8 @@ configure_app_security(app, ssl_enabled=(_initial_ssl_context is not None))
 @app.before_request
 def enforce_ssl_redirect():
     """Redirect unencrypted HTTP traffic to HTTPS if SSL is enabled and request is HTTP."""
+    if app.config.get('TESTING'):
+        return None
     if app.config.get('SSL_ENABLED') and not request.is_secure:
         if request.headers.get('X-Forwarded-Proto', 'http') == 'http':
             # Preserve host and path when redirecting
@@ -133,7 +140,10 @@ def trigger_gcal_sync(reservation_id, action='sync'):
     Supports action='sync' (insert/update) or action='delete'.
     """
     try:
-        from HOA_OS_Application.archive.door_controller.common_lib.gcal_sync import GoogleCalendarSync
+        try:
+            from BeSeenDoorController.door_controller.common_lib.gcal_sync import GoogleCalendarSync
+        except ModuleNotFoundError:
+            from door_controller.common_lib.gcal_sync import GoogleCalendarSync
         syncer = GoogleCalendarSync()
         if not syncer.is_application_sync_enabled():
             log_info(f"Web UI GCal Sync Notice: Application-level sync is disabled by configuration (sync_mode='{syncer.sync_mode}').")
@@ -925,8 +935,11 @@ def doors():
 @login_required
 def unlock_door_route(door_id):
     try:
-        from door_controller.common_lib.data_manager import DataManager
-        from HOA_OS_Application.archive.door_controller.common_lib.utils import load_config
+        try:
+            from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
+        except ModuleNotFoundError:
+            from door_controller.common_lib.data_manager import DataManager
+        from BeSeenDoorController.door_controller.common_lib.utils import load_config
         
         doors_info = get_db_mgr().get_door_details()
         target_door = next((d for d in doors_info if d['door_id'] == door_id), None)

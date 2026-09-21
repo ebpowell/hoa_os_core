@@ -95,7 +95,7 @@ flowchart TD
 
 | Container Service | Entry Command | Description |
 | :--- | :--- | :--- |
-| `keymanagement` | `BeSeen_web` | Flask Web Application & REST management server running on port `5000`. |
+| `hoa-os` | `hoa_os_web` / `BeSeen_web` | Flask Web Application & REST management server running on port `5000`. |
 | `doorcontroller` | `sync_controller --daemon` | Background multi-threaded daemon synchronizing ACL rules with door controllers. |
 | `trimfobs` | `trim_fobs --daemon` | Automated key fob maintenance daemon. |
 | `postgres` | PostgreSQL Container | Database container with pre-configured schemas, triggers, and views (`init/`). |
@@ -214,7 +214,7 @@ collect_metrics
 docker compose up -d
 
 # View service logs
-docker compose logs -f keymanagement
+docker compose logs -f hoa-os
 ```
 
 ### Running Locally with Virtual Environment

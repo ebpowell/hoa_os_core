@@ -1,1 +1,1 @@
-# key_management_application package
+# HOA_OS_Application package

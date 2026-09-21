@@ -16,7 +16,7 @@
             "name": "Sync Controller (Daemon Mode)",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/door_controller/key_management_application/update_access.py",
+            "program": "${workspaceFolder}/HOA_OS_Application/update_access_v2.py",
             "logToFile": true,
             "args": [
                 "--daemon",
@@ -32,7 +32,7 @@
             "name": "Sync Controller (Limit 1 Change)",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/door_controller/key_management_application/synchronization.py",
+            "program": "${workspaceFolder}/HOA_OS_Application/update_access_v2.py",
             "args": [
                 "--limit-changes",
                 "1"
@@ -59,7 +59,7 @@
             "name": "Pull Swipes from Controller",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/door_controller/cli_synch_tools/get_swipes.py",
+            "program": "${workspaceFolder}/BeSeenDoorController/door_controller/cli_synch_tools/get_swipes.py",
             "console": "integratedTerminal",
             "args": [""],
             "env": {
@@ -70,7 +70,7 @@
             "name": "Pulls Fobs from Controller",
             "type": "debugpy",
             "request": "launch",
-            "program": "${workspaceFolder}/door_controller/cli_synch_tools/get_foblist_from_controller.py",
+            "program": "${workspaceFolder}/BeSeenDoorController/door_controller/cli_synch_tools/get_foblist_from_controller.py",
             "console": "integratedTerminal",
             "args": [""],
             "env": {
