@@ -1,9 +1,8 @@
 """
-BeSeenDoorController - API Client Module
+HOA OS - Door Controller API Client Module
 
 Provides a unified client interface (ApiClient) for communicating with the
-BeSeen Door Controller REST API server (beseen-api).
-If the remote REST API HTTP service is unreachable, automatically falls back to direct DataManager execution.
+Door Controller REST API server (beseen-api).
 """
 
 import os
@@ -82,9 +81,9 @@ class ApiClient:
         dm.del_fob(fob_id)
         return {'status': 'success', 'fob_id': fob_id, 'deleted': True}
 
-    def del_fob(self, fob_id, controller_url=None, data_manager=None):
-        """Alias for delete_fob."""
-        return self.delete_fob(fob_id, controller_url=controller_url, data_manager=data_manager)
+    # def del_fob(self, fob_id, controller_url=None, data_manager=None):
+    #     """Alias for delete_fob."""
+    #     return self.delete_fob(fob_id, controller_url=controller_url, data_manager=data_manager)
 
     def update_fob_permissions(self, record_id, permissions, controller_url=None, data_manager=None):
         """Updates permissions for a key fob via REST API or direct fallback."""
@@ -113,11 +112,11 @@ class ApiClient:
         dm.set_permissions(target_perms, record_id)
         return {'status': 'success', 'record_id': record_id, 'permissions': target_perms}
 
-    def set_permissions(self, permissions, record_id=None, controller_url=None, data_manager=None):
-        """Alias for update_fob_permissions supporting flexible argument order."""
-        if isinstance(permissions, (int, str)) and record_id is not None:
-            record_id, permissions = permissions, record_id
-        return self.update_fob_permissions(record_id, permissions, controller_url=controller_url, data_manager=data_manager)
+    # def set_permissions(self, permissions, record_id=None, controller_url=None, data_manager=None):
+    #     """Alias for update_fob_permissions supporting flexible argument order."""
+    #     if isinstance(permissions, (int, str)) and record_id is not None:
+    #         record_id, permissions = permissions, record_id
+    #     return self.update_fob_permissions(record_id, permissions, controller_url=controller_url, data_manager=data_manager)
 
     def get_permissions_record(self, record_id, controller_url=None, data_manager=None):
         """Retrieves permissions record for a given hardware record ID via REST API or DataManager fallback."""
@@ -134,26 +133,26 @@ class ApiClient:
         dm = data_manager or self._get_data_manager(controller_url)
         return dm.get_permissions_record(record_id)
 
-    def get_controller_fobs(self, controller_url=None, data_manager=None):
-        """Retrieves key fobs list stored on the hardware controller."""
-        try:
-            params = {'controller_url': controller_url} if controller_url else None
-            resp = requests.get(f"{self.api_url}/api/controller/fobs", params=params, timeout=15)
-            if resp.status_code == 200:
-                return resp.json().get('fobs', [])
-        except Exception as e:
-            log_info(f"ApiClient.get_controller_fobs fallback to DataManager: {e}")
+    # def get_controller_fobs(self, controller_url=None, data_manager=None):
+    #     """Retrieves key fobs list stored on the hardware controller."""
+    #     try:
+    #         params = {'controller_url': controller_url} if controller_url else None
+    #         resp = requests.get(f"{self.api_url}/api/controller/fobs", params=params, timeout=15)
+    #         if resp.status_code == 200:
+    #             return resp.json().get('fobs', [])
+    #     except Exception as e:
+    #         log_info(f"ApiClient.get_controller_fobs fallback to DataManager: {e}")
 
-        dm = data_manager or self._get_data_manager(controller_url)
-        return dm.get_keyfobs() or []
+    #     dm = data_manager or self._get_data_manager(controller_url)
+    #     return dm.get_keyfobs() or []
 
-    def get_swipes(self, period='24h'):
-        """Retrieves card swipe activity via REST API."""
-        try:
-            resp = requests.get(f"{self.api_url}/api/swipes", params={'period': period}, timeout=10)
-            if resp.status_code == 200:
-                return resp.json().get('swipes', [])
-        except Exception as e:
-            log_info(f"ApiClient.get_swipes notice: {e}")
+    # def get_swipes(self, period='24h'):
+    #     """Retrieves card swipe activity via REST API."""
+    #     try:
+    #         resp = requests.get(f"{self.api_url}/api/swipes", params={'period': period}, timeout=10)
+    #         if resp.status_code == 200:
+    #             return resp.json().get('swipes', [])
+    #     except Exception as e:
+    #         log_info(f"ApiClient.get_swipes notice: {e}")
 
         return []
