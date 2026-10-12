@@ -8,7 +8,7 @@ from requests.auth import HTTPBasicAuth
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 import time
-from BeSeenDoorController.door_controller.common_lib.utils import log_error, log_info
+from HOA_OS_Application.lib.utils import log_error, log_info
 
 # Configure logging to align with the door_controller logger
 logger = logging.getLogger("door_controller")

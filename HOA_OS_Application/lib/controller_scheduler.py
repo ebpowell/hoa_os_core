@@ -4,7 +4,7 @@ import re
 import threading
 from datetime import datetime, date, timedelta
 
-from BeSeenDoorController.door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr
+from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extract_cidr
 
 class ControllerScheduler:
     def __init__(self, db_mgr, recurrence_interval=None, use_runtime_schedule=False):

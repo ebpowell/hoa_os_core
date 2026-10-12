@@ -7,8 +7,8 @@ Door Controller REST API server (beseen-api).
 
 import os
 import requests
-from BeSeenDoorController.door_controller.common_lib.utils import load_config, log_info, log_error
-from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
+from HOA_OS_Application.lib.utils import load_config, log_info, log_error
+from HOA_OS_Application.lib.data_manager import DataManager
 
 
 class ApiClient:

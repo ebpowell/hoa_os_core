@@ -1,7 +1,7 @@
 import os
 import sys
 import psycopg2
-from BeSeenDoorController.door_controller.common_lib.utils import load_config, log_info, log_error
+from HOA_OS_Application.lib.utils import load_config, log_info, log_error
 
 def find_init_dir():
     """
