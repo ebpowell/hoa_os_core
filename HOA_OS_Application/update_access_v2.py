@@ -24,8 +24,8 @@ import math
 # from datetime import datetime, date, timedelta
 from typing import List, Dict, Any
 
-from BeSeenDoorController.door_controller.common_lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
-from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
+from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
+# from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
 from HOA_OS_Application.lib.api_client import ApiClient
 # from BeSeenDoorController.door_controller.common_lib.fobs import key_fobs
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
@@ -158,12 +158,12 @@ class AccessSynchronizer(ControllerScheduler):
         else:
             retry_sleep = self.recovery_delay
 
-        data_manager = DataManager(controller_url, self.username, self.password, retry_sleep)
+        # data_manager = DataManager(controller_url, self.username, self.password, retry_sleep)
         api_client = self.api_client or ApiClient()
 
-        if total_fobs == 0:
-            log_info(f"No fobs to synchronize for controller: {controller_url}")
-            return 0
+        # if total_fobs == 0:
+        #     log_info(f"No fobs to synchronize for controller: {controller_url}")
+        #     return 0
 
         # Dynamic, Size-Based Batch Calculation
         if num_batches is None:
@@ -189,7 +189,7 @@ class AccessSynchronizer(ControllerScheduler):
 
                 rec_id = None
                 try:
-                    rec_id = api_client.get_fob_record_id(fob_id, controller_url=controller_url, data_manager=data_manager)
+                    rec_id = api_client.get_fob_record_id(fob_id, controller_url=controller_url)
                 except Exception as e:
                     log_error(f"Failed to check Fob {fob_id} existence on controller {controller_url}. Error: {e}")
                     
@@ -201,10 +201,11 @@ class AccessSynchronizer(ControllerScheduler):
                     continue
 
                 try:
-                    current_perms_rows = data_manager.get_permissions_record(rec_id)
+                    # current_perms_rows = data_manager.get_permissions_record(rec_id)
+                    current_perms_rows = api_client.get_permissions_record(fob_id, controller_url=controller_url)
                     if current_perms_rows is None:
                         log_error(f"Could not retrieve permissions for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url}, purging")
-                        api_client.delete_fob(fob_id, controller_url=controller_url, data_manager=data_manager)
+                        api_client.delete_fob(fob_id, controller_url=controller_url)
                         continue
 
                     current_perms = {}
@@ -233,7 +234,8 @@ class AccessSynchronizer(ControllerScheduler):
                             break
                         log_info(f"ACL mismatch detected for Fob {fob_id} (Record ID {rec_id}) on {controller_url}. "
                                  f"Current: {current_perms}, Expected: {expected_perms}. Syncing...")
-                        response = data_manager.set_permissions(target_perms, rec_id)
+                        # response = data_manager.set_permissions(target_perms, rec_id)
+                        response = api_client.update_fob_permissions(rec_id, target_perms, controller_url=controller_url)
                         if response is None:
                             raise ExternalSystemError(
                                 status_code=500, 
@@ -278,7 +280,7 @@ class AccessSynchronizer(ControllerScheduler):
 
                 try:
                     log_info(f"Follow-on pass: Adding Fob {fob_id} ({owner_name}) to controller {controller_url}...")
-                    add_fob_result = api_client.add_fob(fob_id, owner_name, controller_url=controller_url, data_manager=data_manager)
+                    add_fob_result = api_client.add_fob(fob_id, owner_name, controller_url=controller_url)
                     time.sleep(self.recovery_delay)
 
                     rec_id = None
@@ -293,7 +295,7 @@ class AccessSynchronizer(ControllerScheduler):
                         log_info(f"Updating permissions for record: {rec_id}")
                         expected_perms = self.get_expected_permissions(fob_id, cidr)
                         target_perms_new = [(door_no, expected_perms.get(door_no, False)) for door_no in (1, 2, 3, 4)]
-                        response = data_manager.set_permissions(target_perms_new, rec_id)
+                        # response = data_manager.set_permissions(target_perms_new, rec_id)
                         changes_made += 1
                         time.sleep(self.recovery_delay)
                     else:

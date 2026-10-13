@@ -2,7 +2,7 @@ import time
 import threading
 
 from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
-from HOA_OS_Application.lib.data_manager import DataManager
+# from HOA_OS_Application.lib.data_manager import DataManager
 from HOA_OS_Application.lib.pg_database import postgres
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
 from HOA_OS_Application.lib.controller_scheduler import ControllerScheduler
@@ -31,7 +31,7 @@ class RemoveOrphanedFobs(ControllerScheduler):
         return extract_cidr(url)
 
   
-    def get_all_fobs_from_controller(self, url, data_manager):
+    def get_all_fobs_from_controller(self, url):
         """
         Retrieves all fobs from the controller by using the existing data_manager session.
         """
@@ -42,11 +42,11 @@ class RemoveOrphanedFobs(ControllerScheduler):
         pg_db.purge_fob_records(f"'{cidr}'")
         
         # Fetch fobs from controller using the existing data_manager session
-        lst_fobs = data_manager.get_keyfobs()
-        
+        # lst_fobs = data_manager.get_keyfobs()
+        lst_fobs = self.get_fobs_from_controller(url)
         # Write to DB
-        pg_db.write_db(lst_fobs, data_manager.sql)
-        
+        # pg_db.write_db(lst_fobs, data_manager.sql)
+        pg_db.write_fobs_slop_records(lst_fobs, f"'{cidr}'")
         # Query all fobs from dataload.fobs_slop
         query = """
             SELECT record_id, fob_id
@@ -73,11 +73,11 @@ class RemoveOrphanedFobs(ControllerScheduler):
         log_info(f"Starting orphan removal for controller: {controller_url}")
         
         changes_made = 0
-        data_manager = DataManager(controller_url, self.username, self.password)
+        # data_manager = DataManager(controller_url, self.username, self.password)
         
         # 1. Fetch current fobs from controller
         try:
-            fobs_on_controller = self.get_all_fobs_from_controller(controller_url, data_manager)
+            fobs_on_controller = self.get_all_fobs_from_controller(controller_url)
         except Exception as e:
             log_error(f"Error fetching fobs from controller {controller_url}: {e}")
             return False
@@ -116,7 +116,8 @@ class RemoveOrphanedFobs(ControllerScheduler):
                 log_info(f"Deleting Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}")
                 try:
                     # Call del_fob
-                    res_code = data_manager.del_fob(fob_id)
+                    # res_code = data_manager.del_fob(fob_id)
+                    res_code = self.delete_fob(fob_id, controller_url=controller_url)
                     if res_code is None:
                         log_error(f"Failed to delete Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}. No response code returned.")
                         continue
