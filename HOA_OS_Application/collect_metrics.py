@@ -22,7 +22,8 @@ if project_path not in sys.path:
 os.environ['APP_CONFIG_DIR'] = os.path.join(project_path, 'config')
 
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error
-from HOA_OS_Application.lib.data_manager import DataManager
+from HOA_OS_Application.lib.api_client import ApiClient
+# from HOA_OS_Application.lib.data_manager import DataManager
 
 def ensure_metrics_table_exists(cur):
     """Ensure the controller_metrics table exists in the database."""
@@ -171,22 +172,24 @@ def collect_metrics_stats(sample_size=None, sample_percent=None, sync_phase="sta
             missing_fob_ids = []
 
             try:
-                dm = DataManager(url, username, password)
-                nav = dm.connect()
-                if not nav or nav.status_code != 200:
-                    raise Exception("Failed to navigate to controller dashboard.")
+                # dm = DataManager(url, username, password)
+                # nav = dm.connect()
+                # if not nav or nav.status_code != 200:
+                #     raise Exception("Failed to navigate to controller dashboard.")
 
                 for fob_id in audited_sample:
                     audited_fobs_count += 1
                     try:
-                        record_id = dm.get_record_id(fob_id)
+                        # ecord_id = dm.get_record_id(fob_id)
+                        record_id =ApiClient.get_fob_record_id(fob_id, controller_url=url)
                         if record_id is None:
                             missing_fobs_count += 1
                             mismatched_permissions_count += 1
                             missing_fob_ids.append(fob_id)
                             continue
 
-                        actual_rows = dm.get_permissions_record(record_id)
+                        # actual_rows = dm.get_permissions_record(record_id)
+                        actual_rows = ApiClient.get_permissions_record(record_id, controller_url=url)
                         actual_perms = {}
                         if actual_rows:
                             for row in actual_rows:

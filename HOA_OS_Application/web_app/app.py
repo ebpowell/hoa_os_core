@@ -140,10 +140,7 @@ def trigger_gcal_sync(reservation_id, action='sync'):
     Supports action='sync' (insert/update) or action='delete'.
     """
     try:
-        try:
-            from GCal_Integration.gcal_sync import GoogleCalendarSync
-        except ModuleNotFoundError:
-            from door_controller.common_lib.gcal_sync import GoogleCalendarSync
+        from GCal_Integration.gcal_sync import GoogleCalendarSync
         syncer = GoogleCalendarSync()
         if not syncer.is_application_sync_enabled():
             log_info(f"Web UI GCal Sync Notice: Application-level sync is disabled by configuration (sync_mode='{syncer.sync_mode}').")
@@ -1050,11 +1047,8 @@ def doors():
 @login_required
 def unlock_door_route(door_id):
     try:
-        try:
-            from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
-        except ModuleNotFoundError:
-            from door_controller.common_lib.data_manager import DataManager
-        from BeSeenDoorController.door_controller.common_lib.utils import load_config
+        from HOA_OS_Application.lib.api_client import ApiClient
+        from HOA_OS_Application.lib.utils import load_config
         
         doors_info = get_db_mgr().get_door_details()
         target_door = next((d for d in doors_info if d['door_id'] == door_id), None)
@@ -1077,9 +1071,9 @@ def unlock_door_route(door_id):
         controller_url = f"http://{controller_ip}"
         log_info(controller_url)
         # Log into the proper door controller
-        data_mgr = DataManager(controller_url, username, password)
-        response = data_mgr.unlock_door(door_desc, door_no)
-        
+        # data_mgr = DataManager(controller_url, username, password)
+        response = ApiClient.unlock_door(door_desc, door_no, controller_url, username, password)
+
         current_user = session.get('username', 'system')
         with get_db_mgr()._get_connection() as conn:
             with conn.cursor() as cur:

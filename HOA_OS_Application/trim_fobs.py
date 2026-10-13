@@ -6,6 +6,7 @@ from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extra
 from HOA_OS_Application.lib.pg_database import postgres
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
 from HOA_OS_Application.lib.controller_scheduler import ControllerScheduler
+from HOA_OS_Application.lib.api_client import ApiClient
 
 class RemoveOrphanedFobs(ControllerScheduler):
     """ 
@@ -43,7 +44,7 @@ class RemoveOrphanedFobs(ControllerScheduler):
         
         # Fetch fobs from controller using the existing data_manager session
         # lst_fobs = data_manager.get_keyfobs()
-        lst_fobs = self.get_fobs_from_controller(url)
+        lst_fobs = ApiClient.get_all_fobs(url, self.username, self.password)
         # Write to DB
         # pg_db.write_db(lst_fobs, data_manager.sql)
         pg_db.write_fobs_slop_records(lst_fobs, f"'{cidr}'")
@@ -77,7 +78,8 @@ class RemoveOrphanedFobs(ControllerScheduler):
         
         # 1. Fetch current fobs from controller
         try:
-            fobs_on_controller = self.get_all_fobs_from_controller(controller_url)
+            # fobs_on_controller = self.get_all_fobs_from_controller(controller_url)
+            fobs_on_controller = ApiClient.get_all_fobs(controller_url, self.username, self.password)
         except Exception as e:
             log_error(f"Error fetching fobs from controller {controller_url}: {e}")
             return False
@@ -117,7 +119,7 @@ class RemoveOrphanedFobs(ControllerScheduler):
                 try:
                     # Call del_fob
                     # res_code = data_manager.del_fob(fob_id)
-                    res_code = self.delete_fob(fob_id, controller_url=controller_url)
+                    res_code = ApiClient.delete_fob(fob_id, controller_url=controller_url)
                     if res_code is None:
                         log_error(f"Failed to delete Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}. No response code returned.")
                         continue
