@@ -232,6 +232,4 @@ python3 -m unittest discover tests
 
 ---
 
-## License
 
-`HOA_OS` is licensed under the GPL-v2 License.
