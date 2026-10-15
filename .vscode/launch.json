@@ -9,7 +9,7 @@
             "console": "integratedTerminal",
             "env": {
                 "debugpyPATH": "${workspaceFolder}",
-                "APP_CONFIG_DIR": "${workspaceFolder}/BeSeenDoorController/config"
+                "APP_CONFIG_DIR": "${workspaceFolder}/config"
             }
         },
         {
@@ -25,7 +25,7 @@
             "console": "integratedTerminal",
             "env": {
                 "debugpyPATH": "${workspaceFolder}",
-                // "APP_CONFIG_DIR": "${workspaceFolder}/BeSeenDoorController/config"
+                // "APP_CONFIG_DIR": "${workspaceFolder}/config"
             }
         },
         {
@@ -40,7 +40,7 @@
             "console": "integratedTerminal",
             "env": {
                 "debugpyPATH": "${workspaceFolder}",
-                "APP_CONFIG_DIR": "${workspaceFolder}/BeSeenDoorController/config"
+                "APP_CONFIG_DIR": "${workspaceFolder}/config"
             }
         },
         {
@@ -54,29 +54,6 @@
             "env": {
                 "debugpyPATH": "${workspaceFolder}"
             }
-        },
-        {
-            "name": "Pull Swipes from Controller",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/BeSeenDoorController/door_controller/cli_synch_tools/get_swipes.py",
-            "console": "integratedTerminal",
-            "args": [""],
-            "env": {
-                "debugpyPATH": "${workspaceFolder}"
-            }
-        },
-        {
-            "name": "Pulls Fobs from Controller",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/BeSeenDoorController/door_controller/cli_synch_tools/get_foblist_from_controller.py",
-            "console": "integratedTerminal",
-            "args": [""],
-            "env": {
-                "debugpyPATH": "${workspaceFolder}"
-            }
-        },
-
+        }
     ]
 }

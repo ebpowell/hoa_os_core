@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BeSeen Door Controller - {% block title %}Key Fobs{% endblock %}</title>
+    <title>HOA_OS - {% block title %}Key Fobs{% endblock %}</title>
     <!-- Google Fonts: Inter & Outfit -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -849,7 +849,7 @@
         <header>
             <div class="logo-area">
                 <div class="logo-dot"></div>
-                <h1>BeSeen Door Controller</h1>
+                <h1>HOA_OS</h1>
             </div>
             <div class="header-actions" style="display: flex; align-items: center; gap: 0.75rem;">
                 <button id="themeToggleBtn" onclick="toggleTheme()" class="btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.85rem; border-radius: 20px; cursor: pointer; display: flex; align-items: center; gap: 0.4rem; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--card-border); color: var(--text-primary); transition: all 0.3s ease;">
@@ -939,7 +939,7 @@
                     icon.textContent = '☀️';
                 }
             }
-            localStorage.setItem('beseen_theme', theme);
+            localStorage.setItem('hoa_os_theme', theme);
         }
 
         function toggleTheme() {
@@ -948,7 +948,7 @@
         }
 
         document.addEventListener('DOMContentLoaded', () => {
-            const savedTheme = localStorage.getItem('beseen_theme') || 'dark';
+            const savedTheme = localStorage.getItem('hoa_os_theme') || 'dark';
             applyTheme(savedTheme);
 
             // Automatic fade out for toast messages

@@ -19,11 +19,9 @@ RUN pip install --no-cache-dir -r requirements.txt && \
 
 # Copy application packages and setup configuration
 COPY HOA_OS_Application /app/HOA_OS_Application
-COPY BeSeenDoorController /app/BeSeenDoorController
 COPY DocumentProcessing /app/DocumentProcessing
 COPY GCal_Integration /app/GCal_Integration
 COPY PaymentProcessing /app/PaymentProcessing
-COPY gcalendar_event.py /app/gcalendar_event.py
 COPY setup.py /app/setup.py
 
 # Install package using setuptools
@@ -50,4 +48,4 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 
 EXPOSE 5000
 
-CMD ["BeSeen_web"]
+CMD ["hoa_os_web"]

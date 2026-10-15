@@ -11,7 +11,7 @@ try:
 except ImportError:
     GOOGLE_API_AVAILABLE = False
 
-from BeSeenDoorController.door_controller.common_lib.utils import log_info, load_config, log_error
+from HOA_OS_Application.lib.utils import log_info, load_config, log_error
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +55,8 @@ class GoogleCalendarSync:
                 os.getenv("APP_CONFIG_DIR"),
                 "./config",
                 "/app/config",
-                "/etc/door_controller",
-                os.path.expanduser("~/.config/door_controller"),
+                "/etc/hoa_os", "/etc/door_controller",
+                os.path.expanduser("~/.config/hoa_os"), os.path.expanduser("~/.config/door_controller"),
                 os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
             ]
             for c_dir in candidate_dirs:

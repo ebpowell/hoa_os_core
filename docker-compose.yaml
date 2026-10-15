@@ -1,7 +1,7 @@
 services:
   hoa-os:
     #image: hoa-os-app:latest
-    image: ghcr.io/ebpowell/beseendoorcontroller/hoa-os-app:latest
+    image: ghcr.io/ebpowell/hoa_os/hoa-os-app:latest
     build:
       context: .
       dockerfile: Dockerfile.hoa-os-app
@@ -19,19 +19,21 @@ services:
       # Tell your app where to find config files
       APP_CONFIG_DIR: /app/config
       TZ: America/New_York
+      # BeSeen Door Controller REST API (external service; sole HOA_OS<->BeSeen interface)
+      BESEEN_API_URL: ${BESEEN_API_URL:-http://beseen-api:5000}
 
     # Set the user to run processes inside the container
     user: doorcontroller
 
     ports:
       - "5000:5000"
-    command: ["BeSeen_web"]
+    command: ["hoa_os_web"]
 
     depends_on:
       - postgres
 
   postgres:
-    image: ghcr.io/ebpowell/beseendoorcontroller/postgres:sha-1412556
+    image: ghcr.io/ebpowell/hoa_os/postgres:latest
     build:
       context: .
       dockerfile: Dockerfile.postgres

@@ -7,34 +7,24 @@ RETURNS TRIGGER AS $$
     import sys
     import os
 
-    # Resolve project path dynamically (supporting container '/app', host git repo, and site-packages)
-    candidate_paths = [
-        '/app',
-        '/home/ebpowell/GIT_REPO/BeSeenDoorController',
-        os.getcwd()
-    ]
+    # Resolve HOA_OS project path (container '/app', or HOA_OS_PATH env override).
+    # GCal_Integration is an HOA_OS package; no BeSeen code is required.
+    candidate_paths = [os.environ.get('HOA_OS_PATH'), '/app', os.getcwd()]
 
     project_path = None
     for p in candidate_paths:
-        if p and os.path.exists(os.path.join(p, 'door_controller', 'common_lib', 'gcal_sync.py')):
+        if p and os.path.exists(os.path.join(p, 'GCal_Integration', 'gcal_sync.py')):
             project_path = p
             break
-
-    if not project_path:
-        # Fallback to /app if present
-        if os.path.exists('/app'):
-            project_path = '/app'
-        elif os.path.exists('/home/ebpowell/GIT_REPO/BeSeenDoorController'):
-            project_path = '/home/ebpowell/GIT_REPO/BeSeenDoorController'
 
     if project_path:
         if project_path in sys.path:
             sys.path.remove(project_path)
         sys.path.insert(0, project_path)
-        os.environ['APP_CONFIG_DIR'] = os.path.join(project_path, 'config')
+        os.environ.setdefault('APP_CONFIG_DIR', os.path.join(project_path, 'config'))
 
     try:
-        from door_controller.common_lib.gcal_sync import GoogleCalendarSync
+        from GCal_Integration.gcal_sync import GoogleCalendarSync
     except ModuleNotFoundError as e:
         plpy.warning(f"GoogleCalendarSync trigger notice: Could not import GoogleCalendarSync module: {e}")
         return "OK"

@@ -1,9 +1,7 @@
 import time
 import threading
 
-from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
-# from HOA_OS_Application.lib.data_manager import DataManager
-from HOA_OS_Application.lib.pg_database import postgres
+from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extract_cidr
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
 from HOA_OS_Application.lib.controller_scheduler import ControllerScheduler
 from HOA_OS_Application.lib.api_client import ApiClient
@@ -13,17 +11,20 @@ class RemoveOrphanedFobs(ControllerScheduler):
     Remove FobIDs from the controller that are not present in the database.
     """
 
-    def __init__(self, username, password, db_mgr_or_config, recurrence_interval=3600):  
+    def __init__(self, username, password, db_mgr_or_config, recurrence_interval=3600, api_client=None):  
         if hasattr(db_mgr_or_config, '_get_connection') or hasattr(db_mgr_or_config, 'list_fobs'):
             db_mgr = db_mgr_or_config
         else:
             db_mgr = FobDatabaseManager(db_mgr_or_config)
             
         super().__init__(db_mgr, recurrence_interval=recurrence_interval, use_runtime_schedule=False)
+        # username/password retained for signature compatibility; controller credentials
+        # are owned by the BeSeen API service and are not used by HOA_OS.
         self.username = username
         self.password = password
         self.db_config = db_mgr.conn_str
         self.db_mgr = db_mgr
+        self.api_client = api_client or ApiClient()
 
     def execute_action(self, controller_url, limit_changes=None):
         return self.remove_orphans(controller_url, limit_changes=limit_changes)
@@ -34,37 +35,15 @@ class RemoveOrphanedFobs(ControllerScheduler):
   
     def get_all_fobs_from_controller(self, url):
         """
-        Retrieves all fobs from the controller by using the existing data_manager session.
-        """
-        pg_db = postgres(self.db_mgr.conn_str)
-        cidr = extract_cidr(url)
-        
-        # Purge existing records for this controller in the database
-        pg_db.purge_fob_records(f"'{cidr}'")
-        
-        # Fetch fobs from controller using the existing data_manager session
-        # lst_fobs = data_manager.get_keyfobs()
-        lst_fobs = ApiClient.get_all_fobs(url, self.username, self.password)
-        # Write to DB
-        # pg_db.write_db(lst_fobs, data_manager.sql)
-        pg_db.write_fobs_slop_records(lst_fobs, f"'{cidr}'")
-        # Query all fobs from dataload.fobs_slop
-        query = """
-            SELECT record_id, fob_id
-            FROM dataload.fobs_slop
-            WHERE controller_ip = %s;
+        Retrieves all fobs from the controller via the BeSeen REST API.
+        Returns a list of [record_id, fob_id] string pairs.
         """
         fobs = []
-        with self.db_mgr._get_connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(query, (cidr,))
-                for record_id, fob_id in cur.fetchall():
-                    # Format: [record_id, fob_id] as strings to match original format
-                    fobs.append([str(record_id), str(fob_id)])
-                    
-        # Clean up/purge the slop table
-        pg_db.purge_fob_records(f"'{cidr}'")
-        
+        for row in self.api_client.get_controller_fobs(controller_url=url):
+            if isinstance(row, dict):
+                fobs.append([str(row.get('record_id')), str(row.get('fob_id'))])
+            elif isinstance(row, (list, tuple)) and len(row) >= 2:
+                fobs.append([str(row[0]), str(row[1])])
         return fobs
 
     def remove_orphans(self, controller_url, limit_changes=None):
@@ -74,12 +53,10 @@ class RemoveOrphanedFobs(ControllerScheduler):
         log_info(f"Starting orphan removal for controller: {controller_url}")
         
         changes_made = 0
-        # data_manager = DataManager(controller_url, self.username, self.password)
         
         # 1. Fetch current fobs from controller
         try:
-            # fobs_on_controller = self.get_all_fobs_from_controller(controller_url)
-            fobs_on_controller = ApiClient.get_all_fobs(controller_url, self.username, self.password)
+            fobs_on_controller = self.get_all_fobs_from_controller(controller_url)
         except Exception as e:
             log_error(f"Error fetching fobs from controller {controller_url}: {e}")
             return False
@@ -117,24 +94,19 @@ class RemoveOrphanedFobs(ControllerScheduler):
                     break
                 log_info(f"Deleting Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}")
                 try:
-                    # Call del_fob
-                    # res_code = data_manager.del_fob(fob_id)
-                    res_code = ApiClient.delete_fob(fob_id, controller_url=controller_url)
-                    if res_code is None:
-                        log_error(f"Failed to delete Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}. No response code returned.")
+                    result = self.api_client.delete_fob(fob_id, controller_url=controller_url)
+                    if not result or result.get('status') != 'success':
+                        log_error(f"Failed to delete Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}. API result: {result}")
                         continue
-                    elif res_code == 200:    
-                        changes_made += 1
-                        # Log to DB audit logs
-                        with self.db_mgr._get_connection() as conn:
-                            with conn.cursor() as cur:
-                                self.db_mgr.log_audit_action(
-                                    cur, 'system', 'Sync Expunge Fob',
-                                    f"Deleted Fob {fob_id} (Record ID {rec_id}) from controller {controller_url} (status: {res_code})"
-                                )
-                            conn.commit()
-                    else:
-                        log_error(f"Failed to delete Fob {fob_id} (Record ID: {rec_id}) from controller {controller_url}. HTTP status code: {res_code}")
+                    changes_made += 1
+                    # Log to DB audit logs
+                    with self.db_mgr._get_connection() as conn:
+                        with conn.cursor() as cur:
+                            self.db_mgr.log_audit_action(
+                                cur, 'system', 'Sync Expunge Fob',
+                                f"Deleted Fob {fob_id} (Record ID {rec_id}) from controller {controller_url}"
+                            )
+                        conn.commit()
                 except Exception as e:
                     log_error(f"Failed to delete Fob {fob_id} from controller {controller_url}: {e}")
         

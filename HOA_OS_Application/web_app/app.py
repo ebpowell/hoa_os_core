@@ -11,102 +11,15 @@ from HOA_OS_Application.lib.utils import (
     get_ssl_context,
     configure_app_security
 )
+from HOA_OS_Application.lib.api_client import ApiClient
 
 app = Flask(__name__)
 # Secret key is required for session and flash messaging.
-app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'beseen_secret_key_123!_change_me')
+app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'hoa_os_secret_key_change_me')
 
-try:
-    from BeSeenDoorController.door_controller.api import api_bp
-except ModuleNotFoundError:
-    try:
-        from door_controller.api import api_bp
-    except ModuleNotFoundError:
-        api_bp = None
-
-if api_bp:
-    app.register_blueprint(api_bp)
-
-def get_ssl_config(cli_args=None):
-    """
-    Resolves SSL configuration options from CLI arguments, environment variables, or config.yaml.
-    """
-    cfg = {
-        'enabled': False,
-        'cert': None,
-        'key': None
-    }
-    
-    # Config file configuration
-    try:
-        config_data = load_config()
-        ssl_section = config_data.get('ssl', {}) if isinstance(config_data, dict) else {}
-        cfg['enabled'] = bool(ssl_section.get('enabled', False))
-        cfg['cert'] = ssl_section.get('cert_file') or ssl_section.get('cert')
-        cfg['key'] = ssl_section.get('key_file') or ssl_section.get('key')
-    except Exception as e:
-        log_info(f"Notice: Unable to parse ssl section from config file: {e}")
-
-    # Environment variable overrides
-    env_ssl = os.environ.get('SSL_ENABLED', '').strip().lower()
-    if env_ssl in ('true', '1', 'yes', 'on'):
-        cfg['enabled'] = True
-    elif env_ssl in ('false', '0', 'no', 'off'):
-        cfg['enabled'] = False
-
-    env_cert = os.environ.get('SSL_CERT') or os.environ.get('SSL_CERT_PATH') or os.environ.get('SSL_CERT_FILE')
-    if env_cert:
-        cfg['cert'] = env_cert
-
-    env_key = os.environ.get('SSL_KEY') or os.environ.get('SSL_KEY_PATH') or os.environ.get('SSL_KEY_FILE')
-    if env_key:
-        cfg['key'] = env_key
-
-    # Command-line argument overrides
-    if cli_args:
-        if getattr(cli_args, 'ssl', False):
-            cfg['enabled'] = True
-        if getattr(cli_args, 'cert', None):
-            cfg['cert'] = getattr(cli_args, 'cert')
-        if getattr(cli_args, 'key', None):
-            cfg['key'] = getattr(cli_args, 'key')
-
-    return cfg
-
-def get_ssl_context(ssl_cfg):
-    """
-    Returns Flask ssl_context based on resolved ssl_cfg.
-    - If enabled and cert/key exist: returns (cert_path, key_path).
-    - If enabled and no valid cert/key provided: returns 'adhoc'.
-    - If disabled: returns None.
-    """
-    if not ssl_cfg or not ssl_cfg.get('enabled'):
-        return None
-
-    cert = ssl_cfg.get('cert')
-    key = ssl_cfg.get('key')
-
-    if cert and key:
-        if os.path.exists(cert) and os.path.exists(key):
-            return (cert, key)
-        else:
-            log_info(f"SSL Warning: Certificate path ({cert}) or Key path ({key}) not found on disk. Falling back to adhoc SSL context.")
-            return 'adhoc'
-    else:
-        return 'adhoc'
-
-def configure_app_security(app_instance, ssl_enabled=False):
-    """
-    Configures session cookie security flags and security headers on the Flask app.
-    """
-    app_instance.config['SESSION_COOKIE_HTTPONLY'] = True
-    app_instance.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-    app_instance.config['SSL_ENABLED'] = ssl_enabled
-    
-    if ssl_enabled:
-        app_instance.config['SESSION_COOKIE_SECURE'] = True
-    else:
-        app_instance.config['SESSION_COOKIE_SECURE'] = False
+# NOTE: HOA_OS interacts with the BeSeen door controller exclusively through the
+# BeSeen REST API (see HOA_OS_Application.lib.api_client.ApiClient). No BeSeen
+# code or blueprints are imported or registered in this application.
 
 # Apply initial default security configuration
 _initial_ssl_cfg = get_ssl_config()
@@ -1047,9 +960,6 @@ def doors():
 @login_required
 def unlock_door_route(door_id):
     try:
-        from HOA_OS_Application.lib.api_client import ApiClient
-        from HOA_OS_Application.lib.utils import load_config
-        
         doors_info = get_db_mgr().get_door_details()
         target_door = next((d for d in doors_info if d['door_id'] == door_id), None)
         
@@ -1059,20 +969,14 @@ def unlock_door_route(door_id):
             
         door_no = target_door['door_no']
         door_desc = target_door['door_desc']
-        controller_ip = target_door['controller_ip']
-        
-        config = load_config()
-        username = config.get('settings', {}).get('username')
-        password = config.get('settings', {}).get('password')
-        # Convert to IP address from CIDR
-        if controller_ip.find('/32')>0:
-            controller_ip = controller_ip[0:len(controller_ip)-3]
-            log_info(controller_ip)
+        controller_ip = str(target_door['controller_ip'])
+        # Convert CIDR notation (x.x.x.x/32) to a bare IP address
+        if controller_ip.endswith('/32'):
+            controller_ip = controller_ip[:-3]
         controller_url = f"http://{controller_ip}"
-        log_info(controller_url)
-        # Log into the proper door controller
-        # data_mgr = DataManager(controller_url, username, password)
-        response = ApiClient.unlock_door(door_desc, door_no, controller_url, username, password)
+        log_info(f"Requesting remote unlock of '{door_desc}' (Door #{door_no}) on {controller_url} via BeSeen API")
+        # Hardware credentials are held by the BeSeen API service, not HOA_OS.
+        response = ApiClient().unlock_door(door_no, door_desc=door_desc, controller_url=controller_url)
 
         current_user = session.get('username', 'system')
         with get_db_mgr()._get_connection() as conn:
@@ -1408,7 +1312,7 @@ def api_ledger_summary():
 
 def main(args=None):
     import argparse
-    parser = argparse.ArgumentParser(description="BeSeen Door Controller Web Interface")
+    parser = argparse.ArgumentParser(description="HOA_OS Web Interface")
     parser.add_argument("--host", default=os.environ.get("FLASK_HOST", "0.0.0.0"), help="Host IP to bind (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=int(os.environ.get("FLASK_PORT", 5000)), help="Port to listen on (default: 5000)")
     parser.add_argument("--ssl", action="store_true", help="Enable SSL/TLS security")
@@ -1422,7 +1326,7 @@ def main(args=None):
     ssl_context = get_ssl_context(ssl_cfg)
     configure_app_security(app, ssl_enabled=(ssl_context is not None))
 
-    log_info("Starting BeSeen Door Controller Web Interface...")
+    log_info("Starting HOA_OS Web Interface...")
     if ssl_context:
         log_info(f"SSL/TLS Security ENABLED on https://{parsed_args.host}:{parsed_args.port}")
     else:
