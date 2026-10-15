@@ -1,4 +1,4 @@
--- Database Initialization Script for BeSeenDoorController
+-- Database Initialization Script for HOA_OS
 -- Clean schema creation matching current database views, queries, and application functions
 
 -- Create Schemas

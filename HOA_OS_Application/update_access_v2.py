@@ -1,5 +1,7 @@
 """
-BeSeenDoorController - Thread-Safe Access Synchronizer (v2)
+HOA_OS - Thread-Safe Access Synchronizer (v2)
+
+All controller operations go through the BeSeen REST API via ApiClient.
 
 This module provides a thread-safe implementation of AccessSynchronizer for
 synchronizing door controllers with database fobs and access rules based on
@@ -25,13 +27,11 @@ import math
 from typing import List, Dict, Any
 
 from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
-# from BeSeenDoorController.door_controller.common_lib.data_manager import DataManager
 from HOA_OS_Application.lib.api_client import ApiClient
-# from BeSeenDoorController.door_controller.common_lib.fobs import key_fobs
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
 from HOA_OS_Application.lib.controller_scheduler import ControllerScheduler
-from HOA_OS_Application.lib.collect_metrics import collect_metrics_stats
-from HOA_OS_Application.lib.door_controller import ExternalSystemError
+from HOA_OS_Application.collect_metrics import collect_metrics_stats
+from HOA_OS_Application.lib.exceptions import ExternalSystemError
 
 
 class AccessSynchronizer(ControllerScheduler):
@@ -158,7 +158,6 @@ class AccessSynchronizer(ControllerScheduler):
         else:
             retry_sleep = self.recovery_delay
 
-        # data_manager = DataManager(controller_url, self.username, self.password, retry_sleep)
         api_client = self.api_client or ApiClient()
 
         # if total_fobs == 0:
@@ -295,7 +294,9 @@ class AccessSynchronizer(ControllerScheduler):
                         log_info(f"Updating permissions for record: {rec_id}")
                         expected_perms = self.get_expected_permissions(fob_id, cidr)
                         target_perms_new = [(door_no, expected_perms.get(door_no, False)) for door_no in (1, 2, 3, 4)]
-                        # response = data_manager.set_permissions(target_perms_new, rec_id)
+                        perm_resp = api_client.update_fob_permissions(rec_id, target_perms_new, controller_url=controller_url)
+                        if perm_resp is None:
+                            log_error(f"Fob {fob_id} added as record {rec_id} but permission update failed on {controller_url}.")
                         changes_made += 1
                         time.sleep(self.recovery_delay)
                     else:

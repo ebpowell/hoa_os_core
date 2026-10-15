@@ -41,30 +41,29 @@ def log_warning(message, exc_info=False):
 def load_config(config_filename = 'config.yaml'):
     """
     Loads a YAML configuration file.
-    Searches in candidate directories (APP_CONFIG_DIR, /app/config, /etc/door_controller,
-    ~/.config/door_controller, or ./config).
-    If the file does not exist, attempts to initialize it with default package settings
-    in the first writable location so it can be edited/updated on the host system.
+    Searches in candidate directories (APP_CONFIG_DIR, /app/config, /etc/hoa_os,
+    ~/.config/hoa_os, ./config, and legacy /etc/door_controller, ~/.config/door_controller).
+    Returns {} if no configuration file can be found.
     """
+    candidate_dirs = []
     try:
         import yaml
-        import pkgutil
 
-        # 1. Determine list of candidate directories to search
-        if config_filename == 'config.yaml': #We haven't passed a paramter, so we can use the default config.yaml and APP_CONFIG_DIR environment variable
-            candidate_dirs = []
+        if config_filename == 'config.yaml':
             env_dir = os.getenv('APP_CONFIG_DIR')
             if env_dir:
                 candidate_dirs.append(env_dir)
             else:
                 candidate_dirs.extend([
                     '/app/config',
+                    '/etc/hoa_os',
+                    os.path.expanduser('~/.config/hoa_os'),
+                    './config',
+                    # Legacy locations (pre-decoupling deployments)
                     '/etc/door_controller',
                     os.path.expanduser('~/.config/door_controller'),
-                    './config'
                 ])
 
-            # 2. Search for the file in the candidate directories
             config_path = None
             for directory in candidate_dirs:
                 possible_path = os.path.join(directory, config_filename)
@@ -75,33 +74,12 @@ def load_config(config_filename = 'config.yaml'):
             # If a specific config file path is provided, use it directly
             config_path = config_filename if os.path.exists(config_filename) else None
 
-        # 3. If file exists, load it
         if config_path:
             with open(config_path, 'r') as f:
-                return yaml.safe_load(f)
+                return yaml.safe_load(f) or {}
 
-        # 4. If file does not exist, load default from package and try to initialize in a writable directory
-        log_info(f"Config file not found in candidate directories: {candidate_dirs}. Attempting fallback.")
-        config_data = pkgutil.get_data('door_controller', os.path.join('config', config_filename))
-        if not config_data:
-            log_error(f"Default config '{config_filename}' not found within package.")
-            return {}
-
-        default_config = yaml.safe_load(config_data)
-
-        for directory in candidate_dirs:
-            try:
-                os.makedirs(directory, exist_ok=True)
-                init_path = os.path.join(directory, config_filename)
-                with open(init_path, 'wb') as f:
-                    f.write(config_data)
-                log_info(f"Initialized external config file with default settings at {init_path}")
-                return default_config
-            except Exception:
-                continue
-
-        log_info("Could not initialize config file in any candidate directory. Using package default in-memory.")
-        return default_config
+        log_error(f"Config file '{config_filename}' not found in candidate directories: {candidate_dirs}")
+        return {}
 
     except Exception as e:
         log_error(f"Error loading config file: {e}", exc_info=True)

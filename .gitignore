@@ -1,79 +1,28 @@
-# This .gitignore is appropriate for repositories deployed to GitHub Pages and using
-# a Gemfile as specified at https://github.com/github/pages-gem#conventional
-
-# Basic Jekyll gitignores (synchronize to Jekyll.gitignore)
-_site/
-.sass-cache/
-.jekyll-cache/
-.jekyll-metadata
-
-<<<<<<< HEAD
-# Additional Ruby/bundler ignore for when you run: bundle install
-/vendor
-
-# Specific ignore for GitHub Pages
-# GitHub Pages will always use its own deployed version of pages-gem
-# This means GitHub Pages will NOT use your Gemfile.lock and therefore it is
-# counterproductive to check this file into the repository.
-# Details at https://github.com/github/pages-gem/issues/768
-Gemfile.lock
-=======
-# User local IDEA configuration files
-.idea/
-.run/
-
-# IntelliJ project
-*.iml
-
-# User local IDEA run configurations
-.run/
-
-# Build output & caches for IntelliJ plugin development
-build/
-idea-sandbox/
-.gradle/
-
-## File-based project format:
-*.iws
-
-# IntelliJ
-/out/
-.intellijPlatform
-
-# mpeltonen/sbt-idea plugin
-.idea_modules/
-
-# JIRA plugin
-atlassian-ide-plugin.xml
-
-# Crashlytics plugin (for Android Studio and IntelliJ)
-com_crashlytics_export_strings.xml
-crashlytics.properties
-crashlytics-build.properties
-fabric.properties
-
-# JavaScript resources
-src/main/resources/dist/*
-
-# VSCode langserver artifacts
-/bin/
-.DS_Store
-/src/main/kotlin/com/sourcegraph/cody/agent/protocol_generated/*
-
 # Python
 __pycache__/
 *.pyc
 *$py.class
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
 .venv/
 my_venv/
+venv/
 
-# Credentials
+# IDE
+.idea/
+.run/
+*.iml
+.DS_Store
+
+# Secrets / credentials (never commit)
+.env
 service_account.json
 **/service_account.json
-config/service_account.json
-# Uploads
+
+# Runtime data
 uploads/
-<<<<<<< HEAD
->>>>>>> feature/swipe-payment-processor
-=======
->>>>>>> feature/upload-signed-agreements
+logs/
+*.log

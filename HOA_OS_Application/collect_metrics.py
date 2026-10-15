@@ -12,18 +12,8 @@ import psycopg2
 from psycopg2.extras import Json
 import urllib.parse
 
-# Resolve project path and imports
-project_path = '/app'
-if not os.path.exists(project_path):
-    project_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..'))
-if project_path not in sys.path:
-    sys.path.append(project_path)
-
-os.environ['APP_CONFIG_DIR'] = os.path.join(project_path, 'config')
-
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error
 from HOA_OS_Application.lib.api_client import ApiClient
-# from HOA_OS_Application.lib.data_manager import DataManager
 
 def ensure_metrics_table_exists(cur):
     """Ensure the controller_metrics table exists in the database."""
@@ -80,9 +70,8 @@ def collect_metrics_stats(sample_size=None, sample_percent=None, sync_phase="sta
         config = load_config() or {}
     settings = config.get('settings', {})
     conn_str = settings.get('postgres_connect_string')
-    username = settings.get('username')
-    password = settings.get('password')
     urls = settings.get('urls', [])
+    api_client = ApiClient(api_url=settings.get('api_url'), config=config)
 
     target_ip_filter = None
     if target_controller_url:
@@ -172,24 +161,17 @@ def collect_metrics_stats(sample_size=None, sample_percent=None, sync_phase="sta
             missing_fob_ids = []
 
             try:
-                # dm = DataManager(url, username, password)
-                # nav = dm.connect()
-                # if not nav or nav.status_code != 200:
-                #     raise Exception("Failed to navigate to controller dashboard.")
-
                 for fob_id in audited_sample:
                     audited_fobs_count += 1
                     try:
-                        # ecord_id = dm.get_record_id(fob_id)
-                        record_id =ApiClient.get_fob_record_id(fob_id, controller_url=url)
+                        record_id = api_client.get_fob_record_id(fob_id, controller_url=url)
                         if record_id is None:
                             missing_fobs_count += 1
                             mismatched_permissions_count += 1
                             missing_fob_ids.append(fob_id)
                             continue
 
-                        # actual_rows = dm.get_permissions_record(record_id)
-                        actual_rows = ApiClient.get_permissions_record(record_id, controller_url=url)
+                        actual_rows = api_client.get_permissions_record(fob_id, controller_url=url)
                         actual_perms = {}
                         if actual_rows:
                             for row in actual_rows:

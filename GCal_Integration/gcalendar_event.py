@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Google Calendar Integration Tool for BeSeen Door Controller.
+Google Calendar Integration Tool for HOA_OS.
 Pushes clubhouse reservations from PostgreSQL database table (key_fobs.clubhouse_reservations)
 to Google Calendar via a Google Service Account.
 
@@ -14,7 +14,7 @@ import argparse
 import logging
 from GCal_Integration.gcal_sync import GoogleCalendarSync, GOOGLE_API_AVAILABLE
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
-from BeSeenDoorController.door_controller.common_lib.utils import load_config
+from HOA_OS_Application.lib.utils import load_config
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
@@ -43,7 +43,7 @@ def main():
     )
 
     parser = argparse.ArgumentParser(
-        description="BeSeen Door Controller - Google Calendar Integration Tool"
+        description="HOA_OS - Google Calendar Integration Tool"
     )
     parser.add_argument(
         "--service-account-file",
@@ -75,7 +75,7 @@ def main():
     args = parser.parse_args()
 
     print("=====================================================")
-    print(" BeSeen Door Controller - Google Calendar Sync Tool")
+    print(" HOA_OS - Google Calendar Sync Tool")
     print("=====================================================")
     print(f"Service Account File: {args.service_account_file}")
     print(f"Calendar ID:          {args.calendar_id}")
