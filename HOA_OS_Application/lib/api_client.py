@@ -148,15 +148,15 @@ class ApiClient:
 
     # --- Door operations ------------------------------------------------
 
-    def unlock_door(self, door_no, door_desc=None, controller_url=None):
+    def unlock_door(self, door_no, controller_url, door_desc=None,):
         """
         Requests a momentary remote unlock of a door via BeSeen's POST /api/door/unlock.
         Returns True on success, False otherwise.
         """
         payload = {
-            'door_no': door_no,
-            'door_desc': door_desc,
             'controller_url': controller_url,
+            'door_no': door_no,
+            'door_desc': door_desc
         }
         try:
             resp = requests.post(self._url("/api/door/unlock"), json=payload, timeout=self.timeout)

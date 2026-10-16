@@ -978,8 +978,8 @@ def unlock_door_route(door_id):
         # Hardware credentials are held by the BeSeen API service, not HOA_OS.
         response = ApiClient().unlock_door(
             door_no,
-            door_desc=door_desc,
             controller_url=controller_url,
+            door_desc=door_desc
         )
 
         current_user = session.get('username', 'system')
