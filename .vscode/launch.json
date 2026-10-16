@@ -8,7 +8,7 @@
             "program": "${workspaceFolder}/tests/test_AccessSynchronizer.py",
             "console": "integratedTerminal",
             "env": {
-                "debugpyPATH": "${workspaceFolder}",
+                "PYTHONPATH": "${workspaceFolder}",
                 "APP_CONFIG_DIR": "${workspaceFolder}/config"
             }
         },
@@ -24,7 +24,7 @@
             ],
             "console": "integratedTerminal",
             "env": {
-                "debugpyPATH": "${workspaceFolder}",
+                "PYTHONPATH": "${workspaceFolder}",
                 // "APP_CONFIG_DIR": "${workspaceFolder}/config"
             }
         },
@@ -39,7 +39,7 @@
             ],
             "console": "integratedTerminal",
             "env": {
-                "debugpyPATH": "${workspaceFolder}",
+                "PYTHONPATH": "${workspaceFolder}",
                 "APP_CONFIG_DIR": "${workspaceFolder}/config"
             }
         },
@@ -52,7 +52,7 @@
             "redirectOutput": true,
             "console": "integratedTerminal",
             "env": {
-                "debugpyPATH": "${workspaceFolder}"
+                "PYTHONPATH": "${workspaceFolder}"
             }
         }
     ]
