@@ -10,21 +10,25 @@ all hardware operations are delegated over HTTP.
 """
 
 import os
+from urllib import response
 import requests
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error
 
-DEFAULT_API_URL = 'http://beseen-api:5000'
-
+DEFAULT_API_URL = 'http://beseen-api'
+DEFAULT_API_PORT = 5000
 
 class ApiClient:
-    def __init__(self, api_url=None, timeout=None, config=None):
+    def __init__(self, api_url=None, port=None, timeout=None, config=None, ssl=False):
         if config is None:
             config = load_config()
         settings = config.get('settings', {}) if isinstance(config, dict) else {}
-        env_url = os.getenv('BESEEN_API_URL') or os.getenv('API_URL')
-
-        resolved = api_url or env_url or settings.get('api_url') or DEFAULT_API_URL
-        self.api_url = resolved.rstrip('/')
+        env_url = settings.get('api_server', {}).get('host') if isinstance(config, dict) else None
+        port = port or settings.get('api_server', {}).get('port') if isinstance(config, dict) else None
+        resolved = api_url or env_url or DEFAULT_API_URL
+        if not ssl:
+            self.api_url = f"http://{resolved.rstrip('/')}:{port or DEFAULT_API_PORT}"
+        else:
+            self.api_url = f"https://{resolved.rstrip('/')}:{port or DEFAULT_API_PORT}"
         self.timeout = timeout or settings.get('api_timeout', 10)
 
     def _url(self, path):
@@ -149,7 +153,11 @@ class ApiClient:
         Requests a momentary remote unlock of a door via BeSeen's POST /api/door/unlock.
         Returns True on success, False otherwise.
         """
-        payload = {'door_no': door_no, 'door_desc': door_desc, 'controller_url': controller_url}
+        payload = {
+            'door_no': door_no,
+            'door_desc': door_desc,
+            'controller_url': controller_url,
+        }
         try:
             resp = requests.post(self._url("/api/door/unlock"), json=payload, timeout=self.timeout)
             if resp.status_code == 200 and resp.json().get('status') == 'success':

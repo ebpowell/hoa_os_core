@@ -6,7 +6,7 @@ from flask import Flask, render_template, request, redirect, url_for, flash, ses
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
 from HOA_OS_Application.lib.utils import (
     log_info,
-    load_config,
+    log_error,
     get_ssl_config,
     get_ssl_context,
     configure_app_security
@@ -976,7 +976,11 @@ def unlock_door_route(door_id):
         controller_url = f"http://{controller_ip}"
         log_info(f"Requesting remote unlock of '{door_desc}' (Door #{door_no}) on {controller_url} via BeSeen API")
         # Hardware credentials are held by the BeSeen API service, not HOA_OS.
-        response = ApiClient().unlock_door(door_no, door_desc=door_desc, controller_url=controller_url)
+        response = ApiClient().unlock_door(
+            door_no,
+            door_desc=door_desc,
+            controller_url=controller_url,
+        )
 
         current_user = session.get('username', 'system')
         with get_db_mgr()._get_connection() as conn:
@@ -994,7 +998,7 @@ def unlock_door_route(door_id):
         else:
             flash(f"Failed to send remote unlock command to '{door_desc}'. Check controller response.", "danger")
     except Exception as e:
-        log_info(f"Web UI Error: Failed to unlock door {door_id}. {e}")
+        log_error(f"Web UI Error: Failed to unlock door {door_id}. {e}")
         flash(f"Error executing remote door unlock: {e}", "danger")
 
     return redirect(url_for('doors'))
