@@ -23,7 +23,6 @@ class ApiClient:
         settings = config.get('settings', {}) if isinstance(config, dict) else {}
         env_url = os.getenv('BESEEN_API_URL') or os.getenv('API_URL')
 
-<<<<<<< HEAD
         resolved = api_url or env_url or settings.get('api_url') or DEFAULT_API_URL
         self.api_url = resolved.rstrip('/')
         self.timeout = timeout or settings.get('api_timeout', 10)
@@ -33,20 +32,6 @@ class ApiClient:
 
     # --- Fob operations -------------------------------------------------
 
-=======
-        if api_url:
-            self.api_url = api_url.rstrip('/')
-        elif env_url:
-            self.api_url = env_url.rstrip('/')
-        else:
-            self.api_url = 'http://localhost-api:5000'
-
-        self.urls = settings.get('urls', ['http://192.168.1.5'])
-        self.username = settings.get('username', 'admin')
-        self.password = settings.get('password', 'admin')
-        self.recovery_delay = settings.get('recovery_delay', 5)
-
->>>>>>> 7b76870 (Update compiled Python files for urllib3, Werkzeug, and PyYAML packages)
     def get_fob_record_id(self, fob_id, controller_url=None):
         """Fetches the hardware record ID for a given key fob ID. Returns None if not found/failed."""
         try:
@@ -73,15 +58,9 @@ class ApiClient:
                 return resp.json()
             log_error(f"ApiClient.add_fob({fob_id}) HTTP {resp.status_code}: {resp.text[:200]}")
         except Exception as e:
-<<<<<<< HEAD
             log_error(f"ApiClient.add_fob({fob_id}) failed: {e}")
         return None
 
-=======
-            log_info(f"ApiClient.add_fob fallback to DataManager: {e}")
-        return None  # Return None to indicate failure
-       
->>>>>>> 7b76870 (Update compiled Python files for urllib3, Werkzeug, and PyYAML packages)
     def delete_fob(self, fob_id, controller_url=None):
         """Deletes a key fob. Returns the API JSON dict on success, else None."""
         try:
@@ -91,15 +70,9 @@ class ApiClient:
                 return resp.json()
             log_error(f"ApiClient.delete_fob({fob_id}) HTTP {resp.status_code}: {resp.text[:200]}")
         except Exception as e:
-<<<<<<< HEAD
             log_error(f"ApiClient.delete_fob({fob_id}) failed: {e}")
         return None
 
-=======
-            log_info(f"ApiClient.delete_fob fallback to DataManager: {e}")
-        return None  # Return None to indicate failure
-    
->>>>>>> 7b76870 (Update compiled Python files for urllib3, Werkzeug, and PyYAML packages)
     def update_fob_permissions(self, record_id, permissions, controller_url=None):
         """Updates door permissions for a hardware record. Returns API JSON dict on success, else None."""
         if isinstance(permissions, dict):
@@ -117,7 +90,6 @@ class ApiClient:
                 return resp.json()
             log_error(f"ApiClient.update_fob_permissions({record_id}) HTTP {resp.status_code}: {resp.text[:200]}")
         except Exception as e:
-<<<<<<< HEAD
             log_error(f"ApiClient.update_fob_permissions({record_id}) failed: {e}")
         return None
 
@@ -127,13 +99,6 @@ class ApiClient:
         Uses BeSeen's /api/controller/fob/<fob_id>/permissions endpoint and returns
         its 'live_permissions' field (list of rows), or None on failure.
         """
-=======
-            log_info(f"ApiClient.update_fob_permissions fallback to DataManager: {e}")
-        return None  # Return None to indicate failure
-
-    def get_permissions_record(self, record_id, controller_url=None):
-        """Retrieves permissions record for a given hardware record ID via REST API or DataManager fallback."""
->>>>>>> 7b76870 (Update compiled Python files for urllib3, Werkzeug, and PyYAML packages)
         try:
             params = {'controller_url': controller_url} if controller_url else None
             resp = requests.get(self._url(f"/api/controller/fob/{fob_id}/permissions"),
@@ -148,7 +113,6 @@ class ApiClient:
             log_error(f"ApiClient.get_permissions_record({fob_id}) failed: {e}")
         return None
 
-<<<<<<< HEAD
     def get_controller_fobs(self, controller_url=None, max_pages=1000):
         """
         Retrieves all fobs stored on a controller, following the API's pagination cursor.
@@ -195,15 +159,3 @@ class ApiClient:
         except Exception as e:
             log_error(f"ApiClient.unlock_door({door_no}) failed: {e}")
         return False
-=======
-    def unlock_door(self, controller_url=None, door_num=None):
-        """Sends a command to unlock the door via REST API or direct fallback."""
-        try:
-            params = {'controller_url': controller_url, 'door_num': door_num} if controller_url else None
-            resp = requests.post(f"{self.api_url}/api/door/unlock", params=params, timeout=10)
-            if resp.status_code == 200:
-                return resp.json()
-        except Exception as e:
-            log_info(f"ApiClient.unlock_door fallback to DataManager: {e}")
-        return None  # Return None to indicate failure
->>>>>>> 7b76870 (Update compiled Python files for urllib3, Werkzeug, and PyYAML packages)
