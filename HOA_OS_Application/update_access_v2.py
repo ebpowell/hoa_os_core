@@ -19,11 +19,8 @@ Thread Safety Design:
 """
 
 import time
-# import os
-# import re
 import threading
 import math
-# from datetime import datetime, date, timedelta
 from typing import List, Dict, Any
 
 from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name

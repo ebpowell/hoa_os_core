@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Google Calendar Integration Tool for HOA_OS.
+Google Calendar Integration Tool for HOA OS Platform
 Pushes clubhouse reservations from PostgreSQL database table (key_fobs.clubhouse_reservations)
 to Google Calendar via a Google Service Account.
 
@@ -43,7 +43,7 @@ def main():
     )
 
     parser = argparse.ArgumentParser(
-        description="HOA_OS - Google Calendar Integration Tool"
+        description="HOA OS - Google Calendar Integration Tool"
     )
     parser.add_argument(
         "--service-account-file",
@@ -75,7 +75,7 @@ def main():
     args = parser.parse_args()
 
     print("=====================================================")
-    print(" HOA_OS - Google Calendar Sync Tool")
+    print(" HOA OS - Google Calendar Sync Tool")
     print("=====================================================")
     print(f"Service Account File: {args.service_account_file}")
     print(f"Calendar ID:          {args.calendar_id}")
