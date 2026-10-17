@@ -155,11 +155,11 @@ class ApiClient:
         """
         payload = {
             'controller_url': controller_url,
-            'door_no': door_no,
-            'door_desc': door_desc
+            'door_num': door_no,
+            'door_desc': door_desc or f"Door {door_no}" 
         }
         try:
-            resp = requests.post(self._url("/api/door/unlock"), json=payload, timeout=self.timeout)
+            resp = requests.post(self._url("/api/controller/unlock_door"), json=payload, timeout=self.timeout)
             if resp.status_code == 200 and resp.json().get('status') == 'success':
                 log_info(f"ApiClient.unlock_door: door {door_no} ({door_desc}) on {controller_url} unlocked.")
                 return True
