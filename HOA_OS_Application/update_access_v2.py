@@ -22,6 +22,7 @@ import time
 import threading
 import math
 from typing import List, Dict, Any
+import requests
 
 from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
 from HOA_OS_Application.lib.api_client import ApiClient
@@ -51,7 +52,7 @@ class AccessSynchronizer(ControllerScheduler):
         self.password = password
         self.db_mgr = db_mgr
         self.config = config
-        self.api_client = api_client or ApiClient(api_url=settings.get('api_url'))
+        self.api_client = api_client or ApiClient(config=config)
         self.recovery_delay = settings.get('recovery_delay', 5)
         self.max_retries = settings.get('retry_attempts', 3)
         self.throttle_delay = settings.get('throttle_delay', 0.15)
@@ -231,7 +232,7 @@ class AccessSynchronizer(ControllerScheduler):
                         log_info(f"ACL mismatch detected for Fob {fob_id} (Record ID {rec_id}) on {controller_url}. "
                                  f"Current: {current_perms}, Expected: {expected_perms}. Syncing...")
                         # response = data_manager.set_permissions(target_perms, rec_id)
-                        response = api_client.update_fob_permissions(rec_id, target_perms, controller_url=controller_url)
+                        response = api_client.update_fob_permissions(fob_id, target_perms, controller_url=controller_url)
                         if response is None:
                             raise ExternalSystemError(
                                 status_code=500, 
@@ -291,7 +292,7 @@ class AccessSynchronizer(ControllerScheduler):
                         log_info(f"Updating permissions for record: {rec_id}")
                         expected_perms = self.get_expected_permissions(fob_id, cidr)
                         target_perms_new = [(door_no, expected_perms.get(door_no, False)) for door_no in (1, 2, 3, 4)]
-                        perm_resp = api_client.update_fob_permissions(rec_id, target_perms_new, controller_url=controller_url)
+                        perm_resp = api_client.update_fob_permissions(fob_id, target_perms_new, controller_url=controller_url)
                         if perm_resp is None:
                             log_error(f"Fob {fob_id} added as record {rec_id} but permission update failed on {controller_url}.")
                         changes_made += 1
@@ -406,7 +407,7 @@ def main(argv=None):
         
     username = config.get('settings', {}).get('username')
     password = config.get('settings', {}).get('password')
-    urls = config.get('settings', {}).get('urls', [])
+    urls = config.get('settings', {}).get('controller_urls', [])
     
     if not urls:
         log_info("No door controller URLs configured for synchronization.")

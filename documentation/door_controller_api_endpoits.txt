@@ -1,0 +1,25 @@
+/static/<path:filename> ['GET', 'HEAD', 'OPTIONS']
+
+/api/fob/record_id ['GET', 'HEAD', ['fob_id':<fob_id>,'controller_url':<controller_url>]] 
+
+/api/fob/add [['fob_id':<fob_id>,'owner_name':<owner_name>, 'controller_url':<controller_url>], 'POST']
+
+/api/fob/delete ['DELETE', ['fob_id':<fob_id>,'controller_url':<controller_url>]]
+
+/api/fob/permissions [['fob_id':<fob_id>, 'permissions':<[permissions]>, 'controller_url':<controller_url>], 'PUT']
+
+/api/fob/permissions ['GET', 'HEAD', ['controller_url':<controller_url>, 'fob_id':<fob_id'>]]
+
+/api/swipes ['GET', 'HEAD', ['iterations':<iterations>,'start_rec':<start_rec>,'controller_url':<controller_url>]]
+
+/api/controller/swipes ['GET', 'HEAD', ['iterations':<iterations>,'start_rec':<start_rec>,'controller_url':<controller_url>]]
+
+/api/fobs ['GET', 'HEAD', ['controller_url':<controller_url>, 'start_record_id':<start_record_id'>]]
+
+/api/controller/fobs ['GET', 'HEAD', ' ['controller_url':<controller_url>, 'start_record_id':<start_record_id'>]]
+
+/api/controller/get_max_swipe_id ['GET', 'HEAD', ['controller_url':<controller_url>]]
+
+/api/controller/get_max_fob_id ['GET', 'HEAD', ['controller_url':<controller_url>]]
+
+/api/controller/unlock_door ['POST', ['controller_url':<controller_url','door_num':<door number>,'door_desc':<door description>]]
