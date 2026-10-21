@@ -158,10 +158,6 @@ class AccessSynchronizer(ControllerScheduler):
 
         api_client = self.api_client or ApiClient()
 
-        # if total_fobs == 0:
-        #     log_info(f"No fobs to synchronize for controller: {controller_url}")
-        #     return 0
-
         # Dynamic, Size-Based Batch Calculation
         if num_batches is None:
             num_batches = math.ceil(total_fobs / max_batch_size) if total_fobs > 0 else 1
@@ -197,62 +193,33 @@ class AccessSynchronizer(ControllerScheduler):
                     fobs_to_add.append((fob_id, owner_name))
                     continue
 
+                expected_perms = self.get_expected_permissions(fob_id, cidr)    
+                if limit_changes is not None and changes_made >= limit_changes:
+                    log_info(f"Change limit of {limit_changes} reached. Skipping ACL sync for Fob {fob_id} (Record ID: {rec_id}) on controller {controller_url}.")
+                    limit_reached = True
+                    break
                 try:
-                    # current_perms_rows = data_manager.get_permissions_record(rec_id)
-                    current_perms_rows = api_client.get_permissions_record(fob_id, controller_url=controller_url)
-                    if current_perms_rows is None:
-                        log_error(f"Could not retrieve permissions for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url}, purging")
-                        api_client.delete_fob(fob_id, controller_url=controller_url)
-                        continue
-
-                    current_perms = {}
-                    for perm_row in current_perms_rows:
-                        door_name = perm_row[2]
-                        door_no = parse_door_name(door_name)
-                        allow_str = perm_row[3]
-                        allow = (allow_str == "Allow")
-                        if door_no is not None:
-                            current_perms[door_no] = allow
-                            
-                    expected_perms = self.get_expected_permissions(fob_id, cidr)
+                    response = api_client.update_fob_permissions(fob_id, expected_perms, controller_url=f"http://{controller_url}")
+                    if response is None:
+                        raise ExternalSystemError(
+                            status_code=500, 
+                            response_body="Connection failed. Max retries reached with no response."
+                        )
                     
-                    delta = False
-                    target_perms = []
-                    for door_no, current_allow in current_perms.items():
-                        expected_allow = expected_perms.get(door_no, False)
-                        target_perms.append((door_no, expected_allow))
-                        if current_allow != expected_allow:
-                            delta = True
-                            
-                    if delta:
-                        if limit_changes is not None and changes_made >= limit_changes:
-                            log_info(f"Change limit of {limit_changes} reached. Skipping ACL sync for Fob {fob_id} (Record ID: {rec_id}) on controller {controller_url}.")
-                            limit_reached = True
-                            break
-                        log_info(f"ACL mismatch detected for Fob {fob_id} (Record ID {rec_id}) on {controller_url}. "
-                                 f"Current: {current_perms}, Expected: {expected_perms}. Syncing...")
-                        # response = data_manager.set_permissions(target_perms, rec_id)
-                        response = api_client.update_fob_permissions(fob_id, target_perms, controller_url=controller_url)
-                        if response is None:
-                            raise ExternalSystemError(
-                                status_code=500, 
-                                response_body="Connection failed. Max retries reached with no response."
+                    status_code = getattr(response, 'status_code', 200)
+                    if status_code != 200 and not hasattr(status_code, '_mock_name'):
+                        raise ExternalSystemError(
+                            status_code=status_code,
+                            response_body=getattr(response, 'text', '')
+                        )
+                    changes_made += 1
+                    with self.db_mgr._get_connection() as conn:
+                        with conn.cursor() as cur:
+                            self.db_mgr.log_audit_action(
+                                cur, 'system', 'Sync ACL Rules',
+                                f"Updated ACL rules for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url} to {expected_perms}"
                             )
-                        
-                        status_code = getattr(response, 'status_code', 200)
-                        if status_code != 200 and not hasattr(status_code, '_mock_name'):
-                            raise ExternalSystemError(
-                                status_code=status_code,
-                                response_body=getattr(response, 'text', '')
-                            )
-                        changes_made += 1
-                        with self.db_mgr._get_connection() as conn:
-                            with conn.cursor() as cur:
-                                self.db_mgr.log_audit_action(
-                                    cur, 'system', 'Sync ACL Rules',
-                                    f"Updated ACL rules for Fob {fob_id} (Record ID {rec_id}) on controller {controller_url} to {target_perms}"
-                                )
-                            conn.commit()
+                        conn.commit()
 
                 except ExternalSystemError as e:
                     print(f"Error updating permissions: {e} (Status: {e.status_code})")
@@ -292,7 +259,7 @@ class AccessSynchronizer(ControllerScheduler):
                         log_info(f"Updating permissions for record: {rec_id}")
                         expected_perms = self.get_expected_permissions(fob_id, cidr)
                         target_perms_new = [(door_no, expected_perms.get(door_no, False)) for door_no in (1, 2, 3, 4)]
-                        perm_resp = api_client.update_fob_permissions(fob_id, target_perms_new, controller_url=controller_url)
+                        perm_resp = api_client.update_fob_permissions(fob_id, target_perms_new, controller_url=f"http://{controller_url}")
                         if perm_resp is None:
                             log_error(f"Fob {fob_id} added as record {rec_id} but permission update failed on {controller_url}.")
                         changes_made += 1
