@@ -804,7 +804,10 @@ class FobDatabaseManager:
         else:
             res_date_obj = reservation_date
 
+        requested_blocks = list(dict.fromkeys(blocks or []))
         displaced_reservations = []
+        active_blocks = []
+        block_map = {}
 
         with self._get_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -842,14 +845,14 @@ class FobDatabaseManager:
             early_setup = False
             calc_fee = 0.00
             block_tuples = []
-            if blocks:
+            if requested_blocks:
                 active_blocks = self.list_reservation_blocks()
                 block_map = {}
                 for b in active_blocks:
                     s_time = str(b['start_time']) if hasattr(b['start_time'], 'strftime') else str(b['start_time'])
                     e_time = str(b['end_time']) if hasattr(b['end_time'], 'strftime') else str(b['end_time'])
                     block_map[b['block_key']] = (s_time, e_time)
-                for b in blocks:
+                for b in requested_blocks:
                     if b in block_map:
                         block_tuples.append(block_map[b])
             if not block_tuples:
@@ -867,8 +870,8 @@ class FobDatabaseManager:
                 block_map[b['block_key']] = (s_time, e_time)
 
             block_tuples = []
-            if blocks:
-                for b in blocks:
+            if requested_blocks:
+                for b in requested_blocks:
                     if b in block_map:
                         block_tuples.append(block_map[b])
             elif from_time or to_time:
@@ -903,6 +906,49 @@ class FobDatabaseManager:
                 cur.execute("SELECT address FROM key_fobs.properties WHERE property_id = %s;", (property_id,))
                 prop_row = cur.fetchone()
                 address = prop_row[0] if prop_row else f"ID {property_id}"
+
+                selected_block_ids = [
+                    block['block_id']
+                    for block in active_blocks
+                    if block['block_key'] in requested_blocks and block.get('block_id') is not None
+                ]
+                if selected_block_ids:
+                    cur.execute("""
+                        SELECT DISTINCT existing_block.block_key,
+                               CONCAT(requested_owner.first_name, ' ', requested_owner.last_name) AS owner_name
+                        FROM key_fobs.clubhouse_reservations existing_reservation
+                        JOIN key_fobs.properties existing_property
+                            ON existing_reservation.property_id = existing_property.property_id
+                        JOIN key_fobs.owners existing_owner
+                            ON existing_property.property_id = existing_owner.property_id
+                        JOIN key_fobs.reservation_blocks existing_block
+                            ON existing_reservation.from_time = existing_block.start_time
+                           AND existing_reservation.to_time = existing_block.end_time
+                        JOIN key_fobs.owners requested_owner
+                            ON requested_owner.property_id = %s
+                        WHERE existing_reservation.reservation_date = %s
+                          AND existing_block.block_id = ANY(%s)
+                          AND CONCAT(existing_owner.first_name, ' ', existing_owner.last_name)
+                              = CONCAT(requested_owner.first_name, ' ', requested_owner.last_name)
+                          AND NULLIF(TRIM(CONCAT(requested_owner.first_name, ' ', requested_owner.last_name)), '') IS NOT NULL;
+                    """, (property_id, res_date_obj, selected_block_ids))
+                    duplicate_rows = cur.fetchall()
+                    if duplicate_rows:
+                        duplicate_block_keys = {row[0] for row in duplicate_rows}
+                        owner_names = sorted({row[1] for row in duplicate_rows})
+                        block_name_by_key = {
+                            block['block_key']: block.get('block_name', block['block_key'])
+                            for block in active_blocks
+                        }
+                        block_names = [
+                            block_name_by_key[block['block_key']]
+                            for block in active_blocks
+                            if block['block_key'] in duplicate_block_keys
+                        ]
+                        raise ValueError(
+                            f"{', '.join(owner_names)} already has a reservation for "
+                            f"{', '.join(block_names)} on {res_date_obj}."
+                        )
 
                 query = """
                     INSERT INTO key_fobs.clubhouse_reservations 
@@ -1917,8 +1963,4 @@ class FobDatabaseManager:
         except Exception as e:
             log_info(f"Database Notice: Error fetching metrics timeseries: {e}")
             return {'labels': [], 'series': {}}
-
-
-
-
 

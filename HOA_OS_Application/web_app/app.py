@@ -54,7 +54,7 @@ def trigger_gcal_sync(reservation_id, action='sync'):
     """
     try:
         from GCal_Integration.gcal_sync import GoogleCalendarSync
-        syncer = GoogleCalendarSync()
+        syncer = GoogleCalendarSync(db_manager=get_db_mgr())
         if not syncer.is_application_sync_enabled():
             log_info(f"Web UI GCal Sync Notice: Application-level sync is disabled by configuration (sync_mode='{syncer.sync_mode}').")
             return
