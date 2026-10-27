@@ -23,6 +23,7 @@ import threading
 import math
 from typing import List, Dict, Any
 import requests
+import uhppoted
 
 from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extract_cidr, parse_door_name
 from HOA_OS_Application.lib.api_client import ApiClient

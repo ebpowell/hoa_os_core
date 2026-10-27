@@ -1,36 +1,5 @@
-services:
-  hoa-os:
-    #image: hoa-os-app:latest
-    image: ghcr.io/ebpowell/hoa_os/hoa-os-app:latest
-    build:
-      context: .
-      dockerfile: Dockerfile.hoa-os-app
-    container_name: hoa-os
-    restart: unless-stopped
-    volumes:
-      - /opt/data/door_controller/data:/app/data
-      - /opt/data/door_controller/config:/app/config
-      - /opt/data/door_controller/log:/app/log
-      - /opt/data/door_controller/certs:/app/certs
-      # Make sure container and host use the same Timezone
-      - /etc/localtime:/etc/localtime:ro
 
-    environment:
-      # Tell your app where to find config files
-      APP_CONFIG_DIR: /app/config
-      TZ: America/New_York
-      # BeSeen Door Controller REST API (external service; sole HOA_OS<->BeSeen interface)
-      BESEEN_API_URL: ${BESEEN_API_URL:-http://beseen-api:5000}
 
-    # Set the user to run processes inside the container
-    user: doorcontroller
-
-    ports:
-      - "5000:5000"
-    command: ["hoa_os_web"]
-
-    depends_on:
-      - postgres
 
   postgres:
     image: ghcr.io/ebpowell/hoa_os/postgres:latest

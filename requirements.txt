@@ -19,3 +19,4 @@ numpy
 pypdf
 pdf2image
 # stripe
+uhppoted
