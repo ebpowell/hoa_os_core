@@ -1,0 +1,1 @@
+{ "start_time": "7:00:00", "end_time": "23:00:00", "active_mode": { "code": 1, "name": "NORMALLY_OPEN" }, "inactive_mode": { "code": 3, "name": "CONTROLLED" }, "weekdays": { "monday": true, "tuesday": true, "wednesday": true, "thursday": true, "friday": true, "saturday": true, "sunday": true } }

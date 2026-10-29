@@ -1,36 +1,79 @@
 -- TimeProfile
+
+--Static
 create or replace view uhppoted.v_static_timeprofile as
-with times as
+with profile_rec as
 (
-select distinct  start_month, end_month, start_time, end_time from key_fobs.group_permissions gp
+	with times as
+	(
+		select distinct  start_month, end_month, start_time, end_time from key_fobs.group_permissions gp
+	)
+	select 
+	ROW_NUMBER() OVER (ORDER BY start_time ASC) AS profile_id, 
+	to_date(t.start_month, start_day, current_year) start_date,
+	to_date(t.end_month, end_day, current_year) end_date ,
+	g.days weekdays,
+	{t.start_time,  t.end_time} segment_1
+	0 linkled_profile_id
+	from times t inner join 
+	key_fobs.groups g on ????
 )
-select ROW_NUMBER() OVER (ORDER BY start_time ASC) AS id, 
-start_month, 
-end_month, 
-start_time, 
-end_time
-from times; 
+select to_json(t) as staticp_json
+from (
+	select * from profile_rec) t;
+
 
 /* Events - HOA / Clubhouse rental, added daily */
 create or replace view uhppoted.v_event_timeprofile as
-with events as
+with profile_rec as
 (
-select ROW_NUMBER() OVER (ORDER BY start_time ASC) AS id,
-reservation_date start_date,
-reservation_date end_date,
-start_time,
-end_time
-from key_fobs.clubhouse_reservations
-where reservation_date = today();
+	with timeprofile_ids as 
+	(
+		with events as 
+		(
+			select ROW_NUMBER() OVER (ORDER BY reservation_id ASC) AS id,
+			reservation_id
+			from key_fobs.clubhouse_reservations
+			where reservation_date = current_date 
+			and payment_made = true and deposit_on_file = true and agreement_received = true
+		)
+		select reservation_id, timeprofile_id+100 timeprofile_id
+		from events
+	)
+	select 
+	tp.timeprofile_id profile_id, 
+	start_date, 
+	end_date, 
+	uhppote.f_get_weekdays(start_date) weekdays,
+	{start_time, end_time} segment_1,
+	0 linked_profile_id
+	from events e inner join
+	inner join timeprofile tp
+	on e.reservation_id = tp.reservation_id
 )
-select id+100 id, 
-start_date, 
-end_date, 
-start_time, 
-end_time
-from events
+select to_json(t) as dynamicp_json
+from (
+	select * from profile_rec) t;
 
 
+-- Weekdays function
+CREATE OR REPLACE FUNCTION uhppoted.f_get_weekdays_json(p_date DATE)
+RETURNS JSONB AS $$ 
+DECLARE 
+	v_dow INT;
+BEGIN -- EXTRACT(ISODOW FROM date): 1 = Monday, 2 = Tuesday, ..., 7 = Sunday 
+	v_dow := EXTRACT(ISODOW FROM p_date); 
+	RETURN jsonb_build_object(
+		'monday', (v_dow = 1),
+		'tuesday', (v_dow = 2), 
+		'wednesday', (v_dow = 3),
+		'thursday', (v_dow = 4),
+		'friday', (v_dow = 5),
+		'saturday', (v_dow = 6),
+		'sunday', (v_dow = 7) 
+); 
+END;
+$$ LANGUAGE plpgsql IMMUTABLE STRICT;
 /*
  *Fields:
     id              (int)             Time profile ID.
@@ -54,27 +97,64 @@ from events
        end          (datetime.time)   Time after which profile is no longer active on any given day.
  */
 
+/*
+ * {
+ * "profile_id": 2, 
+ * "start_date": "2026-01-01", 
+ * "end_date": "2026-12-31", 
+ * "weekdays": { "monday": true, 
+ * 				"tuesday": true, 
+ * 				"wednesday": true, 
+ * 				"thursday": true, 
+ * 				"friday": true, 
+ * 				"saturday": false, 
+ * 				"sunday": false }, 
+ * "segment_1": {"start": "08:00", "end": "12:00"}, 
+ * "segment_2": {"start": "13:00", "end": "17:00"}, 
+ * "segment_3": {"start": "00:00", "end": "00:00"}, 
+ * "linked_profile_id": 0 
+ * }
+ */
+
+
 -- Card
 
 -- Basic Access
 create or replace view uhppoted.v_int_card as
-select 
-fob_id,
-date('1/1/2019') start_date,
-date('12/31/2040') endt_date,
-1234 pin,
-'{1:False, 2:False, 3:False, 4:False'
-
-from key_fobs.keyfobs kf
+with card_rec as
+(
+	select 
+	fob_id,
+	date('1/1/2019') start_date,
+	date('12/31/2040') endt_date,
+	???? permissions,
+	1234 pin,
+	g.firstcard
+	from key_fobs.keyfobs kf
+	inner join key_fobs.groups g
+)
+select to_json(t) as card_json
+from (
+	select * from card_rec) t;
 
 -- Event Access - overload the card record with the clubhouse access
 create or replace view uhppoted.v_int_card as
-select 
-fob_id,
-date('1/1/2019') start_date,
-date('12/31/2040') endt_date,
-1234 pin,
-'{1:False, 2:False, 3:False, 4:False'
+with card_rec as
+(
+	select 
+	fob_id,
+	date('1/1/2019') start_date,
+	date('12/31/2040') end_date,
+	???? permissions,
+	1234 pin,
+	g.firstcard
+	from key_fobs.keyfobs kf
+	inner join keyfobs.groups g
+)
+select to_json(t) as card_json
+from (
+	select * from card_rec) t;
+
 
 /*
 Fields:
@@ -90,18 +170,140 @@ Fields:
 
 
 */
+
+/*
+{
+"card_number": 10001,
+"start_date": "2026-11-03",
+"end_date": "2026-11-03",
+"doors": {"door1": 2, 
+			"door2": 0, 
+			"door3": 0, 
+			"door4": 0 }, 
+"pin": 0, 
+"firstcard": { 	"1": true, 
+				"2": false, 
+				"3": false, 
+				"4": false } 
+}
+*/
+
+-- FirstCard - Use for Social Events (HOA sponsored)
+
+-- Social Committee / BoD for HOA Events / 
+
+-- Door Level
+create or replace view uhppoted.v_firstcard as
+with door_recc
+(
+	select start_time, 
+	end_time,
+	"NORMALLY_OPEN" active_mode,
+	"CONTROLLER" inactive_mode,
+	
+	
+	where g.firstcard = true
+}
+select to_json(t) as door_json
+from (
+	select * from door_rec) t;
+
+-- Card Level - We need to replace the card record for the duration of the event. 
+
+
+
+
+/*
+ * set_firstcard(controller, door, firstcard)
+
+controller  uint32|tuple  controller serial number or (id, address, protocol) tuple
+door        uint8         door ID [1..4]
+firstcard   FirstCard     FirstCard dataclass instance initialised with the first-card configuration for the door.
+
+@dataclass(frozen=True)
+class FirstCard:
+    start_time:    datetime.time    # time of day (HHmm) from which first-card mode can be activated.
+    end_time:      datetime.time    # time of day (HHmm) after which first-card mode is deactivated.
+    active_mode:   DoorMode         # door control mode after activation (NORMALLY_OPEN, NORMALLY_CLOSED, CONTROLLED)
+    inactive_mode: DoorMode         # door control mode when first-card mode is deactivated (NORMALLY_OPEN, NORMALLY_CLOSED, CONTROLLED, FIRST_CARD_ONLY)
+    weekdays:      Weekdays         # days on which first-card mode can be activated.
+
+
+Returns True if the first-card configuration was accepted - the first-card mode will only take effect after a subsequent
+refresh_tasklist command.
+
+Raises an Exception if the call failed for any reason.
+ */
+
+
+/*
+{ 
+"door_id": 1, 
+"start_time": "11:00", 
+"end_time": "16:00", 
+"active_mode": 1, 
+"inactive_mode": 3, 
+"weekdays": { 
+			"monday": false, 
+			"tuesday": true, 
+			"wednesday": false, 
+			"thursday": false, 
+			"friday": false, 
+			"saturday": false, 
+			"sunday": false 
+		} 
+}
+*/
+
+
+-- Database updates 
+-- Use to inform daily su=ync which values need to be propogated to system
+create or replace view uhppoted.v_synch_changes as 
+select uu.table_change  from uhppoted.uhppoted_updates uu cardcardcard
+where uu.record_date =current_date and uu.synched = false;
+
+
 -- Task
 create or replace view uhppoted.v_task as
 
 
 
+/*add_task(controller, task)
 
+controller  uint32|tuple  controller serial number or (id, address, protocol) tuple
+start_date  datetime.date Task 'valid from' date.
+end_date    datetime.date Task 'valid until' date.
+monday      bool          Task enabled on Monday.
+tuesday     bool          Task enabled on Tuesday.
+wednesday   bool          Task enabled on Wednesday.
+thursday    bool          Task enabled on Thursday.
+friday      bool          Task enabled on Friday.
+saturday    bool          Task enabled on Saturday.
+sunday      bool          Task enabled on Sunday.
+start_time  time          Task 'run at' time (HHmm).
+door        uint8         Door [1..4] to which task is assigned.
+task_type   uint8         Task type
+                             0:  door controlled
+                             1:  door unlocked
+                             2:  door locked
+                             3:  disable time profile
+                             4:  enable time profile
+                             5:  card, no password
+                             6:  card, IN password
+                             7:  card, password
+                             8:  enable 'more cards'
+                             9:  disable 'more cards'
+                             10: trigger once
+                             11: disable pushbutton
+                             12: enable pushbutton
+more_cards  uint8         Number of cards for the 'more cards' task.
+timeout     float       Optional operation timeout (in seconds). Defaults to 2.5s.
 
+Returns an AddTaskResponse dataclass instance.
 
--- FirstCard
--- Social Committee / BoD for HOA Events
+Raises an Exception if the call failed for any reason.
 
-create or replace view uhppoted.v_firstcard as
+*/
 
 
 

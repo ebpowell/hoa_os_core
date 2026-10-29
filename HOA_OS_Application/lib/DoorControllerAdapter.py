@@ -1,6 +1,7 @@
 import httpx
 from typing import List, Optional
 from datetime import datetime
+from psycopg2 import connect, sql
 from base import BaseDoorControllerProvider, DoorAccessCard
 
 class UhppoteRestProvider(BaseDoorControllerProvider):
