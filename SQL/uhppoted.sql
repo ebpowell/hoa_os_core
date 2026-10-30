@@ -1,62 +1,159 @@
 -- TimeProfile
 
 --Static
-create or replace view uhppoted.v_static_timeprofile as
-with profile_rec as
+
+/*
+with times as
 (
-	with times as
-	(
-		select distinct  start_month, end_month, start_time, end_time from key_fobs.group_permissions gp
-	)
-	select 
-	ROW_NUMBER() OVER (ORDER BY start_time ASC) AS profile_id, 
-	to_date(t.start_month, start_day, current_year) start_date,
-	to_date(t.end_month, end_day, current_year) end_date ,
-	g.days weekdays,
-	{t.start_time,  t.end_time} segment_1
-	0 linkled_profile_id
-	from times t inner join 
-	key_fobs.groups g on ????
+	select distinct  
+	start_month, 
+	end_month, 
+	start_time, 
+	end_time, 
+	gp.start_day_of_month,
+	gp.end_day_of_month, 
+	group_id, 
+	d.controller
+	from key_fobs.group_permissions gp
+	inner join door_controller.door d 
+	on d.door_id = gp.door_id
 )
-select to_json(t) as staticp_json
-from (
-	select * from profile_rec) t;
+select 
+ROW_NUMBER() OVER (ORDER BY controller ASC) AS row_id, 
+to_date(concat(t.start_day_of_month::text, '-', t.start_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS start_date,
+to_date(concat(t.end_day_of_month::text, '-', t.end_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS end_date,
+g.days weekdays,
+jsonb_build_object('start', t.start_time, 'end', t.end_time) segment_1,
+'0' as linkled_profile_id,
+controller
+from times t inner join 
+key_fobs.groups g on
+t.group_id = g.group_id;
+*/
+create or replace view uhppoted.v_static_timeprofile as
+with times as
+(
+	select distinct  
+		start_month, 
+		end_month, 
+		start_time, 
+		end_time, 
+		gp.start_day_of_month,
+		gp.end_day_of_month, 
+		group_id, 
+		d.controller
+	from key_fobs.group_permissions gp
+	inner join door_controller.door d 
+		on d.door_id = gp.door_id
+),
+base_result as (
+	select 
+		to_date(concat(t.start_day_of_month::text, '-', t.start_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS start_date,
+		to_date(concat(t.end_day_of_month::text, '-', t.end_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS end_date,
+		g.days weekdays,
+		jsonb_build_object('start', t.start_time, 'end', t.end_time) segment_1,
+		'0' as linkled_profile_id,
+		t.controller,
+		t.start_time,
+		t.end_time
+	from times t 
+	inner join key_fobs.groups g 
+		on t.group_id = g.group_id
+)
+select 
+	row_number() over (
+		partition by controller 
+		order by start_date, start_time, end_date, end_time
+	) as profile_id,
+	start_date,
+	end_date,
+	weekdays,
+	segment_1,
+	linkled_profile_id,
+	controller
+from base_result
+order by controller, profile_id;
+
 
 
 /* Events - HOA / Clubhouse rental, added daily */
-create or replace view uhppoted.v_event_timeprofile as
-with profile_rec as
+--create or replace view uhppoted.v_event_timeprofile as
+/*with timeprofile_ids as 
 (
-	with timeprofile_ids as 
+	with events as 
 	(
-		with events as 
-		(
-			select ROW_NUMBER() OVER (ORDER BY reservation_id ASC) AS id,
-			reservation_id
-			from key_fobs.clubhouse_reservations
-			where reservation_date = current_date 
-			and payment_made = true and deposit_on_file = true and agreement_received = true
-		)
-		select reservation_id, timeprofile_id+100 timeprofile_id
-		from events
+		select ROW_NUMBER() OVER (ORDER BY reservation_id ASC) AS row_id,
+		reservation_id,
+		door_id,
+		uhppoted.f_get_weekdays_json(reservation_date) weekdays,
+		reservation_date,
+		from_time start_time,
+		to_time end_time
+		from key_fobs.clubhouse_reservations
+		where reservation_date = current_date 
+		and payment_made = true and deposit_on_file = true and agreement_received = true
 	)
-	select 
-	tp.timeprofile_id profile_id, 
-	start_date, 
-	end_date, 
-	uhppote.f_get_weekdays(start_date) weekdays,
-	{start_time, end_time} segment_1,
-	0 linked_profile_id
-	from events e inner join
-	inner join timeprofile tp
-	on e.reservation_id = tp.reservation_id
+	select reservation_id, 
+	row_id,
+	door_id,
+	weekdays,
+	reservation_date,
+	start_time,
+	end_time
+	from events
 )
-select to_json(t) as dynamicp_json
-from (
-	select * from profile_rec) t;
+select 
+row_id,
+reservation_date tart_date, 
+reservation_date end_date, 
+weekdays,
+jsonb_build_object('start', tp.start_time, 'end', tp.end_time) segment_1,
+'0' as linked_profile_id,
+dc.ip_address
+from timeprofile_ids tp
+inner join door_controller.door d 
+on d.door_id = tp.door_id
+inner join door_controller.controller dc
+on dc.controller_id = d.controller;
+*/
+create or replace view uhppoted.v_event_timeprofile as
+with events as 
+(
+	select 
+		reservation_id,
+		door_id,
+		uhppoted.f_get_weekdays_json(reservation_date) as weekdays,
+		reservation_date,
+		from_time as start_time,
+		to_time as end_time
+	from key_fobs.clubhouse_reservations
+	where reservation_date = current_date 
+	  and payment_made = true 
+	  and deposit_on_file = true 
+	  and agreement_received = true
+)
+select 
+	row_number() over (
+		partition by dc.controller_id 
+		order by tp.start_time asc, tp.end_time asc, tp.reservation_id asc
+	) as profile_id,
+	tp.reservation_date as start_date, 
+	tp.reservation_date as end_date, 
+	tp.weekdays,
+	jsonb_build_object('start', tp.start_time, 'end', tp.end_time) as segment_1,
+	'0' as linked_profile_id,
+	dc.ip_address,
+	dc.controller_id
+from events tp
+inner join door_controller.door d 
+	on d.door_id = tp.door_id
+inner join door_controller.controller dc
+	on dc.controller_id = d.controller
+order by dc.controller_id, profile_id;
 
 
 -- Weekdays function
+-- Used to generate a event specific list of weekdays with 1st card permissions
 CREATE OR REPLACE FUNCTION uhppoted.f_get_weekdays_json(p_date DATE)
 RETURNS JSONB AS $$ 
 DECLARE 
@@ -120,41 +217,51 @@ $$ LANGUAGE plpgsql IMMUTABLE STRICT;
 -- Card
 
 -- Basic Access
-create or replace view uhppoted.v_int_card as
-with card_rec as
-(
+create or replace view uhppoted.v_int_sttaic_card as
+with permissions as
+( 
 	select 
-	fob_id,
-	date('1/1/2019') start_date,
-	date('12/31/2040') endt_date,
-	???? permissions,
-	1234 pin,
-	g.firstcard
-	from key_fobs.keyfobs kf
-	inner join key_fobs.groups g
+	gp.door_id,
+	gp.group_id,
+	to_date(concat(gp.start_day_of_month::text, '-', gp.start_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS start_date,
+	to_date(concat(gp.end_day_of_month::text, '-', gp.end_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS end_date,
+	d.controller
+	from key_fobs.group_permissions gp
+	inner join door_controller.door d
+	on d.door_id = gp.door_id
 )
-select to_json(t) as card_json
-from (
-	select * from card_rec) t;
+select 
+fob_id,
+start_date,
+end_date,
+???? permissions,
+'0' pin,
+g.firstcard,
+controller_id
+from key_fobs.keyfobs kf
+inner join key_fobs.properties p
+on kf.property_id = p.property_id
+inner join key_fobs.groups g
+on g.property_id = p.property_id
+inner join permissions gp
+g.group_id = gp.group_id;
 
 -- Event Access - overload the card record with the clubhouse access
-create or replace view uhppoted.v_int_card as
-with card_rec as
-(
-	select 
-	fob_id,
-	date('1/1/2019') start_date,
-	date('12/31/2040') end_date,
-	???? permissions,
-	1234 pin,
-	g.firstcard
-	from key_fobs.keyfobs kf
-	inner join keyfobs.groups g
-)
-select to_json(t) as card_json
-from (
-	select * from card_rec) t;
-
+create or replace view uhppoted.v_int_event_card as
+select 
+fob_id,
+date('1/1/2019') start_date,
+date('12/31/2040') end_date,
+???? doors,
+'0' pin,
+g.firstcard
+from key_fobs.keyfobs kf
+inner join key_fobs.properties p
+on kf.property_id = p.property_id
+inner join key_fobs.groups g
+on g.property_id = p.property_id
+inner join key_fobs.group_permissions gp
+g.group_id = gp.group_id;
 
 /*
 Fields:
@@ -193,20 +300,14 @@ Fields:
 -- Social Committee / BoD for HOA Events / 
 
 -- Door Level
-create or replace view uhppoted.v_firstcard as
-with door_recc
-(
-	select start_time, 
-	end_time,
-	"NORMALLY_OPEN" active_mode,
-	"CONTROLLER" inactive_mode,
-	
-	
-	where g.firstcard = true
-}
-select to_json(t) as door_json
-from (
-	select * from door_rec) t;
+-- create or replace view uhppoted.v_firstcard as
+select start_time, 
+end_time,
+"NORMALLY_OPEN" active_mode,
+"CONTROLLER" inactive_mode,
+
+
+where g.firstcard = true;
 
 -- Card Level - We need to replace the card record for the duration of the event. 
 
@@ -261,6 +362,40 @@ Raises an Exception if the call failed for any reason.
 create or replace view uhppoted.v_synch_changes as 
 select uu.table_change  from uhppoted.uhppoted_updates uu cardcardcard
 where uu.record_date =current_date and uu.synched = false;
+
+/* Function to extract values bu controller_id as json objects */
+CREATE OR REPLACE FUNCTION uhppoted.v_view_to_json_filtered(
+    p_view_name regclass,
+    p_filter_column text,
+    p_filter_value anyelement
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_result jsonb;
+BEGIN
+    -- %s treats p_view_name safely via regclass
+    -- %I safely quotes the column identifier to prevent SQL injection
+    -- $1 receives p_filter_value parameterized
+    -- ' - %L' removes the filter field key from each generated JSON object
+    EXECUTE format('
+        SELECT COALESCE(
+            jsonb_agg(to_jsonb(t) - %L),
+            ''[]''::jsonb
+        )
+        FROM %s t
+        WHERE t.%I = $1',
+        p_filter_column,
+        p_view_name,
+        p_filter_column
+    )
+    INTO v_result
+    USING p_filter_value;
+
+    RETURN v_result;
+END;
+$$;
 
 
 -- Task
