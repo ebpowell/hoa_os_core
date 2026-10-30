@@ -1,3 +1,98 @@
+-- Weekdays function
+-- Used to generate a event specific list of weekdays with 1st card permissions
+CREATE OR REPLACE FUNCTION uhppoted.f_get_weekdays_json(p_date DATE)
+RETURNS JSONB AS $$ 
+DECLARE 
+	v_dow INT;
+BEGIN -- EXTRACT(ISODOW FROM date): 1 = Monday, 2 = Tuesday, ..., 7 = Sunday 
+	v_dow := EXTRACT(ISODOW FROM p_date); 
+	RETURN jsonb_build_object(
+		'monday', (v_dow = 1),
+		'tuesday', (v_dow = 2), 
+		'wednesday', (v_dow = 3),
+		'thursday', (v_dow = 4),
+		'friday', (v_dow = 5),
+		'saturday', (v_dow = 6),
+		'sunday', (v_dow = 7) 
+); 
+END;
+$$ LANGUAGE plpgsql IMMUTABLE STRICT;
+
+
+-- Database updates 
+-- Use to inform daily su=ync which values need to be propogated to system
+create or replace view uhppoted.v_synch_changes as 
+select uu.table_change  from uhppoted.uhppoted_updates uu cardcardcard
+where uu.record_date =current_date and uu.synched = false;
+
+/* Function to extract values bu controller_id as json objects */
+CREATE OR REPLACE FUNCTION uhppoted.v_view_to_json_filtered(
+    p_view_name regclass,
+    p_filter_column text,
+    p_filter_value anyelement
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_result jsonb;
+BEGIN
+    -- %s treats p_view_name safely via regclass
+    -- %I safely quotes the column identifier to prevent SQL injection
+    -- $1 receives p_filter_value parameterized
+    -- ' - %L' removes the filter field key from each generated JSON object
+    EXECUTE format('
+        SELECT COALESCE(
+            jsonb_agg(to_jsonb(t) - %L),
+            ''[]''::jsonb
+        )
+        FROM %s t
+        WHERE t.%I = $1',
+        p_filter_column,
+        p_view_name,
+        p_filter_column
+    )
+    INTO v_result
+    USING p_filter_value;
+
+    RETURN v_result;
+END;
+$$;
+
+
+-- Function to retreive the timeprofile for a card based on group_id and door_id
+
+create function uhppoted.f_get_static_timeprofileid (
+	p_group_id int, 
+	p_door_no int, 
+	p_controller int)
+returns int
+language plpgsql
+as $$
+declare
+	v_result int;
+begin
+	execute format(
+		'select coalesce(profile_id, 0) 
+		from uhppoted.v_static_time_profile stp
+		inner join group_permissions gp 
+		on gp.group_id =  stp.group_id 
+		inner join door_controller.door d 
+		on gp.door_id = d.door_id
+		where gp.group_id = $1 
+		and d.controller = $2
+		and d.door_no = $3')
+	into v_result
+	using(
+		p_group_id, 
+		p_controler, 
+		p_door_no);
+	reurn v_result;
+end
+$$:
+
+
+
 -- TimeProfile
 
 --Static
@@ -30,6 +125,7 @@ from times t inner join
 key_fobs.groups g on
 t.group_id = g.group_id;
 */
+drop view uhppoted.v_static_timeprofile;
 create or replace view uhppoted.v_static_timeprofile as
 with times as
 (
@@ -55,7 +151,8 @@ base_result as (
 		'0' as linkled_profile_id,
 		t.controller,
 		t.start_time,
-		t.end_time
+		t.end_time,
+		g.group_id
 	from times t 
 	inner join key_fobs.groups g 
 		on t.group_id = g.group_id
@@ -65,6 +162,7 @@ select
 		partition by controller 
 		order by start_date, start_time, end_date, end_time
 	) as profile_id,
+	group_id,
 	start_date,
 	end_date,
 	weekdays,
@@ -136,7 +234,7 @@ select
 	row_number() over (
 		partition by dc.controller_id 
 		order by tp.start_time asc, tp.end_time asc, tp.reservation_id asc
-	) as profile_id,
+	)+100 as profile_id,
 	tp.reservation_date as start_date, 
 	tp.reservation_date as end_date, 
 	tp.weekdays,
@@ -152,25 +250,7 @@ inner join door_controller.controller dc
 order by dc.controller_id, profile_id;
 
 
--- Weekdays function
--- Used to generate a event specific list of weekdays with 1st card permissions
-CREATE OR REPLACE FUNCTION uhppoted.f_get_weekdays_json(p_date DATE)
-RETURNS JSONB AS $$ 
-DECLARE 
-	v_dow INT;
-BEGIN -- EXTRACT(ISODOW FROM date): 1 = Monday, 2 = Tuesday, ..., 7 = Sunday 
-	v_dow := EXTRACT(ISODOW FROM p_date); 
-	RETURN jsonb_build_object(
-		'monday', (v_dow = 1),
-		'tuesday', (v_dow = 2), 
-		'wednesday', (v_dow = 3),
-		'thursday', (v_dow = 4),
-		'friday', (v_dow = 5),
-		'saturday', (v_dow = 6),
-		'sunday', (v_dow = 7) 
-); 
-END;
-$$ LANGUAGE plpgsql IMMUTABLE STRICT;
+
 /*
  *Fields:
     id              (int)             Time profile ID.
@@ -216,8 +296,8 @@ $$ LANGUAGE plpgsql IMMUTABLE STRICT;
 
 -- Card
 
--- Basic Access
-create or replace view uhppoted.v_int_sttaic_card as
+-- Basic Access - no wintegrates with generating the event accecss as well
+create or replace view uhppoted.v_int_static_card as
 with permissions as
 ( 
 	select 
@@ -234,7 +314,10 @@ select
 fob_id,
 start_date,
 end_date,
-???? permissions,
+json_agg(to_jsonb('doori', coalesce(uhppoted.f_get_static_timeprofileid(group_id, 1, controller), uhppoted.f_get_event_timeprofileid(group_id, 1, controller)),
+				'door2', coalesce(uhppoted.f_get_static_timeprofileid(group_id, 2, controller), uhppoted.f_get_event_timeprofileid(group_id, 2, controller)),
+				'door3', coalesce(uhppoted.f_get_static_timeprofileid(group_id, 3, controller), uhppoted.f_get_event_timeprofileid(group_id, 3, controller)),
+				'door4', coalesce(uhppoted.f_get_static_timeprofileid(group_id, 4, controller), uhppoted.f_get_event_timeprofileid(group_id, 4, controller)),
 '0' pin,
 g.firstcard,
 controller_id
@@ -246,7 +329,11 @@ on g.property_id = p.property_id
 inner join permissions gp
 g.group_id = gp.group_id;
 
+
+/* **** DEPRECATED
+
 -- Event Access - overload the card record with the clubhouse access
+-- Allows the base profile to remain in effect, but add EVENT profile to the impacted door
 create or replace view uhppoted.v_int_event_card as
 select 
 fob_id,
@@ -262,6 +349,8 @@ inner join key_fobs.groups g
 on g.property_id = p.property_id
 inner join key_fobs.group_permissions gp
 g.group_id = gp.group_id;
+*/
+
 
 /*
 Fields:
@@ -276,7 +365,7 @@ Fields:
       firstcard    (dict)    First-card privileges for doors 1..4 (e.g. {1:True, 2:False, 3:False, 4:True})
 
 
-*/
+*/ 
 
 /*
 {
@@ -357,45 +446,6 @@ Raises an Exception if the call failed for any reason.
 */
 
 
--- Database updates 
--- Use to inform daily su=ync which values need to be propogated to system
-create or replace view uhppoted.v_synch_changes as 
-select uu.table_change  from uhppoted.uhppoted_updates uu cardcardcard
-where uu.record_date =current_date and uu.synched = false;
-
-/* Function to extract values bu controller_id as json objects */
-CREATE OR REPLACE FUNCTION uhppoted.v_view_to_json_filtered(
-    p_view_name regclass,
-    p_filter_column text,
-    p_filter_value anyelement
-)
-RETURNS jsonb
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    v_result jsonb;
-BEGIN
-    -- %s treats p_view_name safely via regclass
-    -- %I safely quotes the column identifier to prevent SQL injection
-    -- $1 receives p_filter_value parameterized
-    -- ' - %L' removes the filter field key from each generated JSON object
-    EXECUTE format('
-        SELECT COALESCE(
-            jsonb_agg(to_jsonb(t) - %L),
-            ''[]''::jsonb
-        )
-        FROM %s t
-        WHERE t.%I = $1',
-        p_filter_column,
-        p_view_name,
-        p_filter_column
-    )
-    INTO v_result
-    USING p_filter_value;
-
-    RETURN v_result;
-END;
-$$;
 
 
 -- Task
@@ -439,18 +489,4 @@ Returns an AddTaskResponse dataclass instance.
 Raises an Exception if the call failed for any reason.
 
 */
-
-
-
-/* Work space
- * 
-*/
-
-with times as
-(
-select distinct  start_month, end_month, start_time, end_time from key_fobs.group_permissions gp
-)
-select ROW_NUMBER() OVER (ORDER BY start_time ASC) AS rowid, start_month, end_month, start_time, end_time
-from times;
-
 
