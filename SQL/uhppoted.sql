@@ -62,34 +62,31 @@ $$;
 
 -- Function to retreive the timeprofile for a card based on group_id and door_id
 
-create function uhppoted.f_get_static_timeprofileid (
-	p_group_id int, 
-	p_door_no int, 
-	p_controller int)
-returns int
-language plpgsql
-as $$
-declare
-	v_result int;
-begin
-	execute format(
-		'select coalesce(profile_id, 0) 
-		from uhppoted.v_static_time_profile stp
-		inner join group_permissions gp 
-		on gp.group_id =  stp.group_id 
-		inner join door_controller.door d 
-		on gp.door_id = d.door_id
-		where gp.group_id = $1 
-		and d.controller = $2
-		and d.door_no = $3')
-	into v_result
-	using(
-		p_group_id, 
-		p_controler, 
-		p_door_no);
-	reurn v_result;
-end
-$$:
+CREATE OR REPLACE FUNCTION uhppoted.f_get_static_timeprofileid(
+    p_group_id int, 
+    p_door_no int, 
+    p_controller int
+)
+RETURNS int
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT COALESCE(
+        (
+            SELECT stp.profile_id
+            FROM uhppoted.v_static_time_profile stp
+            INNER JOIN key_fobs.group_permissions gp 
+                ON gp.group_id = stp.group_id 
+            INNER JOIN door_controller.door d 
+                ON gp.door_id = d.door_id
+            WHERE gp.group_id = p_group_id 
+              AND d.controller = p_controller
+              AND d.door_no = p_door_no
+            LIMIT 1
+        ),
+        0
+    );
+$$;
 
 
 
@@ -301,33 +298,43 @@ create or replace view uhppoted.v_int_static_card as
 with permissions as
 ( 
 	select 
-	gp.door_id,
-	gp.group_id,
-	to_date(concat(gp.start_day_of_month::text, '-', gp.start_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS start_date,
-	to_date(concat(gp.end_day_of_month::text, '-', gp.end_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS end_date,
-	d.controller
+		gp.door_id,
+		gp.group_id,
+		make_date(
+			date_part('year', now() at time zone 'America/New_York')::int,
+			gp.start_month,
+			gp.start_day_of_month
+		) as start_date,
+		make_date(
+			date_part('year', now() at time zone 'America/New_York')::int,
+			gp.end_month,
+			gp.end_day_of_month
+		) as end_date,
+		d.controller
 	from key_fobs.group_permissions gp
 	inner join door_controller.door d
-	on d.door_id = gp.door_id
+		on d.door_id = gp.door_id
 )
 select 
-fob_id,
-start_date,
-end_date,
-json_agg(to_jsonb('doori', coalesce(uhppoted.f_get_static_timeprofileid(group_id, 1, controller), uhppoted.f_get_event_timeprofileid(group_id, 1, controller)),
-				'door2', coalesce(uhppoted.f_get_static_timeprofileid(group_id, 2, controller), uhppoted.f_get_event_timeprofileid(group_id, 2, controller)),
-				'door3', coalesce(uhppoted.f_get_static_timeprofileid(group_id, 3, controller), uhppoted.f_get_event_timeprofileid(group_id, 3, controller)),
-				'door4', coalesce(uhppoted.f_get_static_timeprofileid(group_id, 4, controller), uhppoted.f_get_event_timeprofileid(group_id, 4, controller)),
-'0' pin,
-g.firstcard,
-controller_id
+	kf.fob_id,
+	gp.start_date,
+	gp.end_date,
+	jsonb_build_object(
+		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(gp.group_id, 1, gp.controller), 0), nullif(uhppoted.f_get_event_timeprofileid(gp.group_id, 1, gp.controller), 0), 0),
+		'door2', coalesce(nullif(uhppoted.f_get_static_timeprofileid(gp.group_id, 2, gp.controller), 0), nullif(uhppoted.f_get_event_timeprofileid(gp.group_id, 2, gp.controller), 0), 0),
+		'door3', coalesce(nullif(uhppoted.f_get_static_timeprofileid(gp.group_id, 3, gp.controller), 0), nullif(uhppoted.f_get_event_timeprofileid(gp.group_id, 3, gp.controller), 0), 0),
+		'door4', coalesce(nullif(uhppoted.f_get_static_timeprofileid(gp.group_id, 4, gp.controller), 0), nullif(uhppoted.f_get_event_timeprofileid(gp.group_id, 4, gp.controller), 0), 0)
+	) as doors,
+	'0' as pin,
+	g.firstcard,
+	gp.controller as controller_id
 from key_fobs.keyfobs kf
 inner join key_fobs.properties p
-on kf.property_id = p.property_id
+	on kf.property_id = p.property_id
 inner join key_fobs.groups g
-on g.property_id = p.property_id
+	on g.property_id = p.property_id
 inner join permissions gp
-g.group_id = gp.group_id;
+	on g.group_id = gp.group_id;
 
 
 /* **** DEPRECATED
