@@ -74,7 +74,7 @@ AS $$
     SELECT COALESCE(
         (
             SELECT stp.profile_id
-            FROM uhppoted.v_static_time_profile stp
+            FROM uhppoted.v_static_timeprofile stp
             INNER JOIN key_fobs.group_permissions gp 
                 ON gp.group_id = stp.group_id 
             INNER JOIN door_controller.door d 
@@ -88,6 +88,75 @@ AS $$
     );
 $$;
 
+
+-- Function to retreive the timeprofile for a card based on property_id, event details and door_id
+CREATE OR REPLACE FUNCTION uhppoted.f_get_event_timeprofileid(
+	p_property_id int,
+    p_start_date date,
+    p_start_time time,
+    p_door_no int, 
+    p_controller int
+)
+RETURNS int
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT COALESCE(
+        (
+            SELECT stp.profile_id
+            FROM uhppoted.v_event_timeprofile stp
+            INNER JOIN door_controller.door d 
+                ON stp.door_id = d.door_id
+            WHERE stp.start_date = p_start_date
+		      AND stp.start_time = p_start_time
+              AND d.controller = p_controller
+              AND d.door_no = p_door_no
+			  AND stp.property_id = p_property_id
+            LIMIT 1
+        ),
+        0
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION uhppoted.f_get_event_type(
+    p_start_date date,
+    p_start_time time,
+    p_door_no int,
+    p_controller int
+)
+RETURNS text
+LANGUAGE sql
+STABLE
+AS $$
+            SELECT chr.event_type
+            FROM key_fobs.clubhouse_reservations chr
+			inner join door_controller.door d
+			on chr.door_id = d.door_id
+			where chr.reservation_date = p_start_date
+			and chr.from_time = p_start_time
+			and d.door_no = p_door_no
+			and d.controller = p_controller
+$$;
+
+--FirstCard Helper function
+
+CREATE OR REPLACE FUNCTION uhppoted.f_get_firstcard_perms(
+	p_identifier text,
+	p_controller_id int
+)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+	select 
+		jsonb_build_object('door_1', f.door_1,
+							'door_2', f.door_2,
+							'door_3', f.door_3,
+							'door_4', f.door_4) firstcard
+		from uhppoted.firstcard f 
+		where f.identifier = p_identifier
+		and f.controller_id = p_controller_id;
+$$;
 
 
 -- TimeProfile
@@ -211,6 +280,8 @@ on d.door_id = tp.door_id
 inner join door_controller.controller dc
 on dc.controller_id = d.controller;
 */
+
+drop view uhppoted.v_event_timeprofile;
 create or replace view uhppoted.v_event_timeprofile as
 with events as 
 (
@@ -220,14 +291,16 @@ with events as
 		uhppoted.f_get_weekdays_json(reservation_date) as weekdays,
 		reservation_date,
 		from_time as start_time,
-		to_time as end_time
-	from key_fobs.clubhouse_reservations
+		to_time as end_time,
+		kk.property_id
+	from key_fobs.clubhouse_reservations kk
 	where reservation_date = current_date 
 	  and payment_made = true 
 	  and deposit_on_file = true 
 	  and agreement_received = true
 )
 select 
+	distinct
 	row_number() over (
 		partition by dc.controller_id 
 		order by tp.start_time asc, tp.end_time asc, tp.reservation_id asc
@@ -238,7 +311,10 @@ select
 	jsonb_build_object('start', tp.start_time, 'end', tp.end_time) as segment_1,
 	'0' as linked_profile_id,
 	dc.ip_address,
-	dc.controller_id
+	dc.controller_id,
+	property_id, 
+	tp.door_id,
+	tp.start_time
 from events tp
 inner join door_controller.door d 
 	on d.door_id = tp.door_id
@@ -293,7 +369,10 @@ order by dc.controller_id, profile_id;
 
 -- Card
 
+
+
 -- Basic Access - no wintegrates with generating the event accecss as well
+drop veiw uhppoted.v_int_static_card;
 create or replace view uhppoted.v_int_static_card as
 with permissions as
 ( 
@@ -320,22 +399,76 @@ select
 	gp.start_date,
 	gp.end_date,
 	jsonb_build_object(
-		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(gp.group_id, 1, gp.controller), 0), nullif(uhppoted.f_get_event_timeprofileid(gp.group_id, 1, gp.controller), 0), 0),
-		'door2', coalesce(nullif(uhppoted.f_get_static_timeprofileid(gp.group_id, 2, gp.controller), 0), nullif(uhppoted.f_get_event_timeprofileid(gp.group_id, 2, gp.controller), 0), 0),
-		'door3', coalesce(nullif(uhppoted.f_get_static_timeprofileid(gp.group_id, 3, gp.controller), 0), nullif(uhppoted.f_get_event_timeprofileid(gp.group_id, 3, gp.controller), 0), 0),
-		'door4', coalesce(nullif(uhppoted.f_get_static_timeprofileid(gp.group_id, 4, gp.controller), 0), nullif(uhppoted.f_get_event_timeprofileid(gp.group_id, 4, gp.controller), 0), 0)
+		'door1', coalesce(uhppoted.f_get_static_timeprofileid(gp.group_id, 1, gp.controller), 0),
+		'door2', coalesce(uhppoted.f_get_static_timeprofileid(gp.group_id, 2, gp.controller), 0),
+		'door3', coalesce(uhppoted.f_get_static_timeprofileid(gp.group_id, 3, gp.controller), 0),
+		'door4', coalesce(uhppoted.f_get_static_timeprofileid(gp.group_id, 4, gp.controller), 0)
 	) as doors,
 	'0' as pin,
-	g.firstcard,
+	Null as firstcard
 	gp.controller as controller_id
 from key_fobs.keyfobs kf
 inner join key_fobs.properties p
 	on kf.property_id = p.property_id
+inner join key_fobs.property_group_permissions pgp
+	on p.property_id = pgp.property_id
 inner join key_fobs.groups g
-	on g.property_id = p.property_id
+	on g.group_id = pgp.group_id
 inner join permissions gp
 	on g.group_id = gp.group_id;
 
+
+/*
+-- Event Cards
+*/
+
+drop view uhppoted.v_int_event_card;
+create or replace view uhppoted.v_int_event_card as
+with permissions as
+( 
+	select 
+	 chr.property_id,
+	 kf.fob_id, 
+	 reservation_date start_date,
+	 reservation_date end_date,
+	 from_time start_time,
+	 door_no,
+	 controller,
+	 event_type,
+	 max(pgp.group_id) group_id
+	 from key_fobs.clubhouse_reservations chr
+	 inner join door_controller.door d
+	 on d.door_id = chr.door_id
+	 inner join key_fobs.properties p
+	 on p.property_id = chr.property_id
+	 inner join key_fobs.property_group_permissions pgp
+	 on pgp.property_id = chr.property_id
+	 inner join key_fobs.keyfobs kf 
+	 on kf.property_id = chr.property_id
+	 where reservation_date >= current_date
+	 group by chr.property_id, fob_id, reservation_date, from_time, door_no, event_type, d.controller
+)
+select 
+	fob_id,
+	start_date,
+	end_date,
+	jsonb_build_object(
+		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 1, p.controller), 0),
+			nullif(uhppoted.f_get_event_timeprofileid(property_id, start_date, start_time, 1, p.controller), 0), 0),
+		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 2, p.controller), 0),
+			nullif(uhppoted.f_get_event_timeprofileid(property_id, start_date, start_time, 2, p.controller), 0), 0),
+		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 3, p.controller), 0),
+			nullif(uhppoted.f_get_event_timeprofileid(property_id, start_date, start_time, 3, p.controller), 0), 0),
+		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 4, p.controller), 0),
+			nullif(uhppoted.f_get_event_timeprofileid(property_id, start_date, start_time, 4, p.controller), 0), 0)
+	) as doors,
+	'0' as pin,
+	uhppoted.f_get_firstcard_perms(uhppoted.f_get_event_type(start_date,
+    							start_time,
+    							door_no,
+    							controller), controller) as firstcard,
+	controller controller_id
+from permissions p;
 
 /* **** DEPRECATED
 
