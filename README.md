@@ -1,6 +1,6 @@
 # HOA_OS — Homeowners Association Door Controller & Operations System
 
-**HOA_OS** is a enterprise-grade web application, synchronization daemon, and automation suite designed for managing physical door access controllers, clubhouse reservations, resident key fobs, and security rules. Built around the **BeSeen Door Controller** hardware driver, `HOA_OS` acts as the single source of truth for access control across HOA properties.
+**HOA_OS** is a enterprise-grade web application, synchronization daemon, and automation suite designed for managing physical door access controllers, clubhouse reservations, resident key fobs, and security rules. Built around the Open Source **UHPPOTE** hardware driver, `HOA_OS` acts as the single source of truth for access control across HOA properties.
 
 ---
 
