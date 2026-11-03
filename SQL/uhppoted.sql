@@ -191,6 +191,7 @@ from times t inner join
 key_fobs.groups g on
 t.group_id = g.group_id;
 */
+
 drop view uhppoted.v_static_timeprofile;
 create or replace view uhppoted.v_static_timeprofile as
 with times as
@@ -227,7 +228,7 @@ select
 	row_number() over (
 		partition by controller 
 		order by start_date, start_time, end_date, end_time
-	) as profile_id,
+	) +1 as profile_id,
 	group_id,
 	start_date,
 	end_date,
@@ -405,7 +406,7 @@ select
 		'door4', coalesce(uhppoted.f_get_static_timeprofileid(gp.group_id, 4, gp.controller), 0)
 	) as doors,
 	'0' as pin,
-	Null as firstcard
+	Null as firstcard,
 	gp.controller as controller_id
 from key_fobs.keyfobs kf
 inner join key_fobs.properties p
@@ -445,7 +446,7 @@ with permissions as
 	 on pgp.property_id = chr.property_id
 	 inner join key_fobs.keyfobs kf 
 	 on kf.property_id = chr.property_id
-	 where reservation_date >= current_date
+	 where reservation_date > current_date - 1
 	 group by chr.property_id, fob_id, reservation_date, from_time, door_no, event_type, d.controller
 )
 select 
@@ -455,11 +456,11 @@ select
 	jsonb_build_object(
 		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 1, p.controller), 0),
 			nullif(uhppoted.f_get_event_timeprofileid(property_id, start_date, start_time, 1, p.controller), 0), 0),
-		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 2, p.controller), 0),
+		'door2', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 2, p.controller), 0),
 			nullif(uhppoted.f_get_event_timeprofileid(property_id, start_date, start_time, 2, p.controller), 0), 0),
-		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 3, p.controller), 0),
+		'door3', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 3, p.controller), 0),
 			nullif(uhppoted.f_get_event_timeprofileid(property_id, start_date, start_time, 3, p.controller), 0), 0),
-		'door1', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 4, p.controller), 0),
+		'door4', coalesce(nullif(uhppoted.f_get_static_timeprofileid(p.group_id, 4, p.controller), 0),
 			nullif(uhppoted.f_get_event_timeprofileid(property_id, start_date, start_time, 4, p.controller), 0), 0)
 	) as doors,
 	'0' as pin,
@@ -629,4 +630,22 @@ Returns an AddTaskResponse dataclass instance.
 Raises an Exception if the call failed for any reason.
 
 */
+/************************ Debugging *********************/
+
+
+select uhppoted.f_get_static_timeprofileid(8, 1, 1);
+select uhppoted.f_get_static_timeprofileid(8, 2, 1);
+select uhppoted.f_get_static_timeprofileid(8, 3, 1);
+select uhppoted.f_get_static_timeprofileid(8, 4, 1);
+
+
+select uhppoted.f_get_event_timeprofileid(110, current_date, '7:00', 1, 1);
+select uhppoted.f_get_event_timeprofileid(110, current_date, '7:00', 2, 1);
+select uhppoted.f_get_event_timeprofileid(110, current_date, '7:00', 3, 1);
+select uhppoted.f_get_event_timeprofileid(110, current_date, '7:00', 4, 1);
+
+select uhppoted.f_get_firstcard_perms(uhppoted.f_get_event_type(current_date,
+    							'07:00',
+    							1,
+    							1), 1);
 
