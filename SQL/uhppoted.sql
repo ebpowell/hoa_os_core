@@ -25,6 +25,8 @@ create or replace view uhppoted.v_synch_changes as
 select uu.table_change  from uhppoted.uhppoted_updates uu cardcardcard
 where uu.record_date =current_date and uu.synched = false;
 
+
+
 /* Function to extract values bu controller_id as json objects */
 CREATE OR REPLACE FUNCTION uhppoted.v_view_to_json_filtered(
     p_view_name regclass,
@@ -163,35 +165,6 @@ $$;
 
 --Static
 
-/*
-with times as
-(
-	select distinct  
-	start_month, 
-	end_month, 
-	start_time, 
-	end_time, 
-	gp.start_day_of_month,
-	gp.end_day_of_month, 
-	group_id, 
-	d.controller
-	from key_fobs.group_permissions gp
-	inner join door_controller.door d 
-	on d.door_id = gp.door_id
-)
-select 
-ROW_NUMBER() OVER (ORDER BY controller ASC) AS row_id, 
-to_date(concat(t.start_day_of_month::text, '-', t.start_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS start_date,
-to_date(concat(t.end_day_of_month::text, '-', t.end_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS end_date,
-g.days weekdays,
-jsonb_build_object('start', t.start_time, 'end', t.end_time) segment_1,
-'0' as linkled_profile_id,
-controller
-from times t inner join 
-key_fobs.groups g on
-t.group_id = g.group_id;
-*/
-
 drop view uhppoted.v_static_timeprofile;
 create or replace view uhppoted.v_static_timeprofile as
 with times as
@@ -242,45 +215,6 @@ order by controller, profile_id;
 
 
 /* Events - HOA / Clubhouse rental, added daily */
---create or replace view uhppoted.v_event_timeprofile as
-/*with timeprofile_ids as 
-(
-	with events as 
-	(
-		select ROW_NUMBER() OVER (ORDER BY reservation_id ASC) AS row_id,
-		reservation_id,
-		door_id,
-		uhppoted.f_get_weekdays_json(reservation_date) weekdays,
-		reservation_date,
-		from_time start_time,
-		to_time end_time
-		from key_fobs.clubhouse_reservations
-		where reservation_date = current_date 
-		and payment_made = true and deposit_on_file = true and agreement_received = true
-	)
-	select reservation_id, 
-	row_id,
-	door_id,
-	weekdays,
-	reservation_date,
-	start_time,
-	end_time
-	from events
-)
-select 
-row_id,
-reservation_date tart_date, 
-reservation_date end_date, 
-weekdays,
-jsonb_build_object('start', tp.start_time, 'end', tp.end_time) segment_1,
-'0' as linked_profile_id,
-dc.ip_address
-from timeprofile_ids tp
-inner join door_controller.door d 
-on d.door_id = tp.door_id
-inner join door_controller.controller dc
-on dc.controller_id = d.controller;
-*/
 
 drop view uhppoted.v_event_timeprofile;
 create or replace view uhppoted.v_event_timeprofile as
@@ -593,29 +527,6 @@ LEFT JOIN active_reservations ar
 
 
 
-
-/* **** DEPRECATED
-
--- Event Access - overload the card record with the clubhouse access
--- Allows the base profile to remain in effect, but add EVENT profile to the impacted door
-create or replace view uhppoted.v_int_event_card as
-select 
-fob_id,
-date('1/1/2019') start_date,
-date('12/31/2040') end_date,
-???? doors,
-'0' pin,
-g.firstcard
-from key_fobs.keyfobs kf
-inner join key_fobs.properties p
-on kf.property_id = p.property_id
-inner join key_fobs.groups g
-on g.property_id = p.property_id
-inner join key_fobs.group_permissions gp
-g.group_id = gp.group_id;
-*/
-
-
 /*
 Fields:
       card         (uint32)  Card number.
@@ -649,23 +560,6 @@ Fields:
 */
 
 -- FirstCard - Use for Social Events (HOA sponsored)
-
--- Social Committee / BoD for HOA Events / 
-
--- Door Level
--- create or replace view uhppoted.v_firstcard as
-select start_time, 
-end_time,
-"NORMALLY_OPEN" active_mode,
-"CONTROLLER" inactive_mode,
-
-
-where g.firstcard = true;
-
--- Card Level - We need to replace the card record for the duration of the event. 
-
-
-
 
 /*
  * set_firstcard(controller, door, firstcard)
@@ -713,8 +607,6 @@ Raises an Exception if the call failed for any reason.
 
 
 -- Task
-create or replace view uhppoted.v_task as
-
 
 
 /*add_task(controller, task)
@@ -771,4 +663,22 @@ select uhppoted.f_get_firstcard_perms(uhppoted.f_get_event_type(current_date,
     							'07:00',
     							1,
     							1), 1);
+
+SELECT uhppoted.v_view_to_json_filtered(
+    'uhppoted.v_card_consolidated'::regclass,
+    'controller_id'::text,
+    1
+);
+
+SELECT uhppoted.v_view_to_json_filtered(
+    'uhppoted.v_static_timeprofile'::regclass,
+    'controller'::text,
+    1
+);
+
+SELECT uhppoted.v_view_to_json_filtered(
+    'uhppoted.v_event_timeprofile'::regclass,
+    'controller_id'::text,
+    2
+);
 
