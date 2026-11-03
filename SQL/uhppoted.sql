@@ -373,6 +373,7 @@ order by dc.controller_id, profile_id;
 
 
 -- Basic Access - no wintegrates with generating the event accecss as well
+/********************** Deprecated - merged with event in Consolidated **************************************
 drop veiw uhppoted.v_int_static_card;
 create or replace view uhppoted.v_int_static_card as
 with permissions as
@@ -418,11 +419,12 @@ inner join key_fobs.groups g
 inner join permissions gp
 	on g.group_id = gp.group_id;
 
+*/
 
 /*
 -- Event Cards
 */
-
+/********************* Deprecated - now integrated with static in the Consolidated view ******
 drop view uhppoted.v_int_event_card;
 create or replace view uhppoted.v_int_event_card as
 with permissions as
@@ -470,6 +472,127 @@ select
     							controller), controller) as firstcard,
 	controller controller_id
 from permissions p;
+
+*/
+
+
+
+CREATE OR REPLACE VIEW uhppoted.v_card_consolidated AS
+WITH ref_time AS (
+    SELECT NOW() AT TIME ZONE 'America/New_York' AS now_ny
+),
+static_base AS (
+    SELECT 
+        kf.fob_id,
+        p.property_id,
+        d.controller AS controller_id,
+        MAX(pgp.group_id) AS group_id,
+        MIN(
+            CASE 
+                WHEN (gp.start_month < gp.end_month) OR 
+                     (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
+                    (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1) + 
+                    (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                ELSE
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
+                    (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+            END
+        )::DATE AS static_start_date,
+        MAX(
+            CASE 
+                WHEN (gp.start_month < gp.end_month) OR 
+                     (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) + 
+                    (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) + 
+                    (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                ELSE
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1) + 
+                    (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+            END
+        )::DATE AS static_end_date
+    FROM key_fobs.keyfobs kf
+    INNER JOIN key_fobs.properties p 
+        ON kf.property_id = p.property_id
+    INNER JOIN key_fobs.property_group_permissions pgp 
+        ON p.property_id = pgp.property_id
+    INNER JOIN key_fobs.group_permissions gp 
+        ON gp.group_id = pgp.group_id
+    INNER JOIN door_controller.door d 
+        ON d.door_id = gp.door_id
+    CROSS JOIN ref_time r
+    GROUP BY kf.fob_id, p.property_id, d.controller
+),
+active_reservations AS (
+    SELECT 
+        chr.property_id,
+        d.controller AS controller_id,
+        chr.reservation_date,
+        chr.from_time,
+        MAX(CASE WHEN d.door_no = 1 THEN chr.event_type END) AS event_type_d1,
+        MAX(CASE WHEN d.door_no = 2 THEN chr.event_type END) AS event_type_d2,
+        MAX(CASE WHEN d.door_no = 3 THEN chr.event_type END) AS event_type_d3,
+        MAX(CASE WHEN d.door_no = 4 THEN chr.event_type END) AS event_type_d4
+    FROM key_fobs.clubhouse_reservations chr
+    INNER JOIN door_controller.door d 
+        ON d.door_id = chr.door_id
+    CROSS JOIN ref_time r
+    WHERE chr.reservation_date = r.now_ny::DATE
+      AND chr.payment_made = TRUE 
+      AND chr.deposit_on_file = TRUE 
+      AND chr.agreement_received = TRUE
+    GROUP BY chr.property_id, d.controller, chr.reservation_date, chr.from_time
+)
+SELECT 
+    sb.fob_id,
+    LEAST(sb.static_start_date, COALESCE(ar.reservation_date, sb.static_start_date)) AS start_date,
+    GREATEST(sb.static_end_date, COALESCE(ar.reservation_date, sb.static_end_date)) AS end_date,
+    JSONB_BUILD_OBJECT(
+        'door1', CASE 
+                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 1, sb.controller_id) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 1, sb.controller_id), 0) >= 2 
+                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 1, sb.controller_id)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 1, sb.controller_id), 0)
+                 END,
+        'door2', CASE 
+                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 2, sb.controller_id) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 2, sb.controller_id), 0) >= 2 
+                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 2, sb.controller_id)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 2, sb.controller_id), 0)
+                 END,
+        'door3', CASE 
+                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 3, sb.controller_id) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 3, sb.controller_id), 0) >= 2 
+                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 3, sb.controller_id)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 3, sb.controller_id), 0)
+                 END,
+        'door4', CASE 
+                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 4, sb.controller_id) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 4, sb.controller_id), 0) >= 2 
+                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 4, sb.controller_id)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 4, sb.controller_id), 0)
+                 END
+    ) AS doors,
+    0 AS pin,
+    -- Extract individual door booleans from f_get_firstcard_perms jsonb output
+    JSONB_BUILD_OBJECT(
+        '1', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d1, sb.controller_id) ->> 'door_1')::BOOLEAN, FALSE),
+        '2', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d2, sb.controller_id) ->> 'door_2')::BOOLEAN, FALSE),
+        '3', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d3, sb.controller_id) ->> 'door_3')::BOOLEAN, FALSE),
+        '4', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d4, sb.controller_id) ->> 'door_4')::BOOLEAN, FALSE)
+    ) AS firstcard,
+    sb.controller_id
+FROM static_base sb
+LEFT JOIN active_reservations ar 
+    ON ar.property_id = sb.property_id 
+   AND ar.controller_id = sb.controller_id;
+
+
+
 
 /* **** DEPRECATED
 
