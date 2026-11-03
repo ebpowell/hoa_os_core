@@ -3,10 +3,9 @@ from typing import List, Optional
 from datetime import datetime
 from pydantic import BaseModel
 from psycopg2 import connect, sql
-import datetime
 from uhppoted import uhppote
-from uhppoted.uhppote import FirstCard, Weekdays
-from lib.utils import load_config, log_info, log_error, log_warning
+from uhppoted.structs import FirstCard, Weekdays
+from .utils import load_config, log_info, log_error, log_warning
 
 
 

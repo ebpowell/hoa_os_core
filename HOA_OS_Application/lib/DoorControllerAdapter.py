@@ -1,8 +1,8 @@
 from flask import json
 import httpx
-from typing import List, Optional
-from datetime import datetime
-from base import BaseDoorControllerProvider, DoorAccessCard
+from datetime import date, time
+from .base import BaseDoorControllerProvider, DoorAccessCard, FirstCard, Weekdays, u
+from uhppoted.structs import DoorMode
 
 class UhppoteRestProvider(BaseDoorControllerProvider):
     def __init__(self, base_url: str = "http://127.0.0.1:8080", controller_id: int = 405419896):
@@ -48,8 +48,8 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
             return u.set_time_profile(
                 controller=controller,
                 profile_id=data["profile_id"],
-                start_date=datetime.date.fromisoformat(data["start_date"]),
-                end_date=datetime.date.fromisoformat(data["end_date"]),
+                start_date=date.fromisoformat(data["start_date"]),
+                end_date=date.fromisoformat(data["end_date"]),
                 monday=weekdays.get("monday", False),
                 tuesday=weekdays.get("tuesday", False),
                 wednesday=weekdays.get("wednesday", False),
@@ -57,12 +57,12 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
                 friday=weekdays.get("friday", False),
                 saturday=weekdays.get("saturday", False),
                 sunday=weekdays.get("sunday", False),
-                segment_1_start=datetime.time.fromisoformat(data["segment_1"]["start"]),
-                segment_1_end=datetime.time.fromisoformat(data["segment_1"]["end"]),
-                segment_2_start=datetime.time.fromisoformat(data["segment_2"]["start"]),
-                segment_2_end=datetime.time.fromisoformat(data["segment_2"]["end"]),
-                segment_3_start=datetime.time.fromisoformat(data["segment_3"]["start"]),
-                segment_3_end=datetime.time.fromisoformat(data["segment_3"]["end"]),
+                segment_1_start=time.fromisoformat(data["segment_1"]["start"]),
+                segment_1_end=time.fromisoformat(data["segment_1"]["end"]),
+                segment_2_start=time.fromisoformat(data["segment_2"]["start"]),
+                segment_2_end=time.fromisoformat(data["segment_2"]["end"]),
+                segment_3_start=time.fromisoformat(data["segment_3"]["start"]),
+                segment_3_end=time.fromisoformat(data["segment_3"]["end"]),
                 linked_profile_id=data.get("linked_profile_id", 0)
             )
     
@@ -72,10 +72,10 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
         door_id = data["door_id"]
 
         firstcard_config = FirstCard(
-            start_time=datetime.time.fromisoformat(data["start_time"]),
-            end_time=datetime.time.fromisoformat(data["end_time"]),
-            active_mode=data["active_mode"],     # 1: NORMALLY_OPEN
-            inactive_mode=data["inactive_mode"], # 3: CONTROLLED
+            start_time=time.fromisoformat(data["start_time"]),
+            end_time=time.fromisoformat(data["end_time"]),
+            active_mode=DoorMode(data["active_mode"]),
+            inactive_mode=DoorMode(data["inactive_mode"]),
             weekdays=Weekdays(**data.get("weekdays", {}))
         )
 
@@ -94,13 +94,13 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
 
         return u.put_card(
             controller=controller,
-            card=data["card_number"],
-            start=datetime.date.fromisoformat(data["start_date"]),
-            end=datetime.date.fromisoformat(data["end_date"]),
-            door1=doors.get("door1", 0), # Assigns 0 (none), 1 (24/7), or 2..254 (TimeProfile ID)
-            door2=doors.get("door2", 0),
-            door3=doors.get("door3", 0),
-            door4=doors.get("door4", 0),
+            card_number=data["card_number"],
+            start_date=date.fromisoformat(data["start_date"]),
+            end_date=date.fromisoformat(data["end_date"]),
+            door_1=doors.get("door1", 0),
+            door_2=doors.get("door2", 0),
+            door_3=doors.get("door3", 0),
+            door_4=doors.get("door4", 0),
             pin=data.get("pin", 0),
             firstcard=firstcard_dict    # Maps door IDs to bool FirstCard trigger privileges
         )

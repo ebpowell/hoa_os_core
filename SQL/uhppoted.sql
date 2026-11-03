@@ -22,7 +22,7 @@ $$ LANGUAGE plpgsql IMMUTABLE STRICT;
 -- Database updates 
 -- Use to inform daily su=ync which values need to be propogated to system
 create or replace view uhppoted.v_synch_changes as 
-select uu.table_change  from uhppoted.uhppoted_updates uu cardcardcard
+select uu.table_change from uhppoted.uhppoted_updates uu
 where uu.record_date =current_date and uu.synched = false;
 
 
@@ -188,8 +188,8 @@ base_result as (
 		to_date(concat(t.end_day_of_month::text, '-', t.end_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS end_date,
 		g.days weekdays,
 		jsonb_build_object('start', t.start_time, 'end', t.end_time) segment_1,
-		'0' as linkled_profile_id,
-		t.controller,
+        0 as linked_profile_id,
+        t.controller AS controller_id,
 		t.start_time,
 		t.end_time,
 		g.group_id
@@ -199,7 +199,7 @@ base_result as (
 )
 select 
 	row_number() over (
-		partition by controller 
+        partition by controller_id
 		order by start_date, start_time, end_date, end_time
 	) +1 as profile_id,
 	group_id,
@@ -207,10 +207,12 @@ select
 	end_date,
 	weekdays,
 	segment_1,
-	linkled_profile_id,
-	controller
+    jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_2,
+    jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_3,
+    linked_profile_id,
+    controller_id
 from base_result
-order by controller, profile_id;
+    order by controller_id, profile_id;
 
 
 
@@ -244,7 +246,9 @@ select
 	tp.reservation_date as end_date, 
 	tp.weekdays,
 	jsonb_build_object('start', tp.start_time, 'end', tp.end_time) as segment_1,
-	'0' as linked_profile_id,
+    jsonb_build_object('start', '00:00', 'end', '00:00') as segment_2,
+    jsonb_build_object('start', '00:00', 'end', '00:00') as segment_3,
+    0 as linked_profile_id,
 	dc.ip_address,
 	dc.controller_id,
 	property_id, 
@@ -375,7 +379,7 @@ active_reservations AS (
     GROUP BY chr.property_id, d.controller, chr.reservation_date, chr.from_time
 )
 SELECT 
-    sb.fob_id,
+    sb.fob_id AS card_number,
     LEAST(sb.static_start_date, COALESCE(ar.reservation_date, sb.static_start_date)) AS start_date,
     GREATEST(sb.static_end_date, COALESCE(ar.reservation_date, sb.static_end_date)) AS end_date,
     JSONB_BUILD_OBJECT(
