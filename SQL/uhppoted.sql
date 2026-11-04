@@ -1,4 +1,6 @@
 -- Weekdays function
+CREATE SCHEMA IF NOT EXISTS uhppoted;
+
 -- Used to generate a event specific list of weekdays with 1st card permissions
 CREATE OR REPLACE FUNCTION uhppoted.f_get_weekdays_json(p_date DATE)
 RETURNS JSONB AS $$ 
@@ -24,7 +26,6 @@ $$ LANGUAGE plpgsql IMMUTABLE STRICT;
 create or replace view uhppoted.v_synch_changes as 
 select uu.table_change from uhppoted.uhppoted_updates uu
 where uu.record_date =current_date and uu.synched = false;
-
 
 
 /* Function to extract values bu controller_id as json objects */
@@ -457,6 +458,23 @@ Fields:
 */
 
 -- FirstCard - Use for Social Events (HOA sponsored)
+
+
+-- First-card permissions
+CREATE TABLE IF NOT EXISTS uhppoted.firstcard (
+    identifier TEXT NOT NULL,
+    controller_id INT NOT NULL,
+    door_1 BOOLEAN NOT NULL DEFAULT FALSE,
+    door_2 BOOLEAN NOT NULL DEFAULT FALSE,
+    door_3 BOOLEAN NOT NULL DEFAULT FALSE,
+    door_4 BOOLEAN NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (identifier, controller_id)
+);
+
+CREATE OR REPLACE VIEW uhppoted.v_firstcard AS
+SELECT controller_id, identifier, door_1, door_2, door_3, door_4
+FROM uhppoted.firstcard;
+
 
 /*
  * set_firstcard(controller, door, firstcard)
