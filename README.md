@@ -1,6 +1,8 @@
 # HOA_OS — Homeowners Association Door Controller & Operations System
 
-**HOA_OS** is a enterprise-grade web application, synchronization daemon, and automation suite designed for managing physical door access controllers, clubhouse reservations, resident key fobs, and security rules. Built around the Open Source **UHPPOTE** hardware driver, `HOA_OS` acts as the single source of truth for access control across HOA properties.
+HOA_OS is an HOA operations platform for access control, reservations, and resident administration. The system now runs against UHPPOTE hardware through the `uhppoted` Python integration and a PostgreSQL-backed state model, rather than relying on a BeSeen-specific controller layer.
+
+This README reflects the backend refactor that moved `HOA_OS` onto a UHPPOTED-driven control plane, including database-triggered synchronization, controller-side card/time-profile provisioning, and the watcher-based pipeline that pushes database changes to the hardware layer.
 
 ---
 
@@ -9,227 +11,271 @@
 ```mermaid
 flowchart TD
     subgraph Client Layer
-        UI[Flask Web App UI / Management Dashboard]
-        CLI[CLI Synchronization Tools]
+        UI[Flask Web App / Management Dashboard]
+        CLI[CLI operations: sync, trim, metrics, deploy]
     end
 
-    subgraph Service Layer - HOA OS
-        WebApp[BeSeen_web / app.py]
-        SyncEngine[AccessSynchronizer v2 / update_access_v2.py]
-        TrimEngine[TrimFobs Daemon / trim_fobs.py]
-        MetricsEngine[Collect Metrics / collect_metrics.py]
-        ApiClient[ApiClient / api_client.py]
+    subgraph Application Layer
+        WebApp[HOA_OS web application]
+        SyncEngine[Access synchronizer / controller scheduler]
+        Watcher[uhppoted change watcher]
+        TrimEngine[Trim fobs daemon]
+        MetricsEngine[Metrics collector]
     end
 
-    subgraph External Integrations
-        Stripe[Stripe Payment Engine]
-        GCal[Google Calendar API]
-        DocProc[Contract & Document Verification]
+    subgraph Data Layer
+        Postgres[(PostgreSQL)]
+        SQL[SQL triggers, views, stored procedures]
+        UHPPOTED[(uhppoted schema / change tables)]
     end
 
-    subgraph Database Layer
-        PostgreSQL[(PostgreSQL / wntworth_db)]
-        SQLTriggers[SQL Triggers & Views]
+    subgraph Hardware Layer
+        Sidecar[UHPPOTE REST sidecar / uhppoted driver]
+        Controllers[UHPPOTE door controllers]
     end
 
-    subgraph Hardware API & Physical Controllers
-        BeSeenAPI[BeSeen REST API / beseen-api:5000]
-        Hardware[BeSeen Door Controller Boards]
+    subgraph External Systems
+        Stripe[Stripe payments]
+        GCal[Google Calendar sync]
+        Docs[Document verification]
     end
 
     UI --> WebApp
     CLI --> SyncEngine
-    WebApp --> PostgreSQL
+    WebApp --> Postgres
     WebApp --> Stripe
     WebApp --> GCal
-    WebApp --> DocProc
+    WebApp --> Docs
 
-    SyncEngine --> PostgreSQL
-    SyncEngine --> ApiClient
-    TrimEngine --> PostgreSQL
-    MetricsEngine --> PostgreSQL
+    SyncEngine --> Postgres
+    SyncEngine --> Sidecar
+    Watcher --> Postgres
+    Watcher --> Sidecar
+    TrimEngine --> Postgres
+    TrimEngine --> Sidecar
+    MetricsEngine --> Postgres
 
-    ApiClient -->|REST API| BeSeenAPI
-    ApiClient -->|Fallback / Direct| Hardware
-    BeSeenAPI --> Hardware
-    PostgreSQL --- SQLTriggers
+    Postgres --> SQL
+    Postgres --> UHPPOTED
+    Sidecar --> Controllers
 ```
+
+---
+
+## What changed in the backend
+
+The backend has been substantially reworked to support the UHPPOTED model.
+
+### 1. Controller abstraction moved from legacy BeSeen calls to UHPPOTE primitives
+The old controller interaction model depended on a BeSeen-specific API layer. That logic has been replaced by the UHPPOTE stack centered on:
+
+- `uhppoted` Python bindings
+- `uhppote.Uhppote`
+- `uhppoted.structs` data types for door modes, time profiles, and cards
+- direct controller calls such as `set_time_profile`, `set_firstcard`, `put_card`, and `refresh_tasklist`
+
+The controller adapter layer now lives in `HOA_OS_Application/lib/DoorControllerAdapter.py` and is built around `UhppoteRestProvider`.
+
+### 2. Database-driven change propagation is now a first-class backend process
+Rather than treating the controller as the source of truth, the backend now treats PostgreSQL as the operational system of record and pushes changes to the UHPPOTE controller layer when approved database records change.
+
+The watcher process in `HOA_OS_Application/watcher.py`:
+
+- polls `uhppoted.v_synch_changes`
+- extracts the relevant record types (`card`, `static_time_profile`, `event_time_profile`)
+- serializes the corresponding view payloads
+- calls the UHPPOTE adapter to apply the change on controller hardware
+- marks the row as synchronized in `uhppoted.uhppoted_updates`
+
+This is a significant backend change from a simple sync job into an event-driven synchronization pipeline.
+
+### 3. Access synchronization is now coordinated through the UHPPOTED data model
+The synchronization engine still updates resident permissions and ACL state, but it does so in a model that maps naturally to UHPPOTE cards, door states, and timeprofile configuration. The application now explicitly handles:
+
+- card provisioning and revocation
+- door first-card scheduling
+- time-profile synchronization
+- tasklist refresh after controller updates
+
+This is implemented in the shared controller abstraction layer, especially `HOA_OS_Application/lib/base.py`.
+
+### 4. PostgreSQL schema and SQL patterns are now UHPPOTED-aware
+The application relies on Postgres objects under the `uhppoted` schema for synchronization metadata and change tracking. Background jobs and triggers now line up with the UHPPOTE database model rather than the older direct door controller schema.
+
+Examples include:
+
+- `uhppoted.v_synch_changes`
+- `uhppoted.v_card_consolidated`
+- `uhppoted.v_static_timeprofile`
+- `uhppoted.v_event_timeprofile`
+- `uhppoted.uhppoted_updates`
 
 ---
 
 ## Core Features
 
 ### 1. Key Fob & Resident Management
-- **Key Fob Lifecycle**: Issue, track, assign, suspend, or revoke key fobs per resident unit.
-- **Automated Fob Trimming (`trim_fobs`)**: Periodic daemon that automatically purges or deactivates expired fobs.
-- **Ownership Mapping**: Map key fobs to resident profiles, property units, and permission groups.
+- Key fob lifecycle tracking, assignment, suspension, and revocation.
+- Automated expiry and cleanup routines via `trim_fobs`.
+- Resident-to-unit and resident-to-fob ownership mapping.
 
 ### 2. Access Control Rules Engine
-- **Group-Based Access**: Define permission groups (e.g., Residents, Pool Only, Board Members, Maintenance).
-- **Door-Level Granularity**: Configure access permissions per door and per controller CIDR.
-- **Thread-Safe Access Synchronization (`update_access_v2.py`)**: Multi-threaded, state-isolated synchronization engine that compares live controller states against the database and executes atomic permission updates.
+- Group-based access definitions for residents, board members, maintenance, and temporary users.
+- Door-level permission model with controller-aware synchronization.
+- Thread-safe synchronization across controller workloads and database-driven change sets.
 
-### 3. Clubhouse Reservations & Payment Processing
-- **Interactive Calendar**: Web-based event booking system for community clubhouses and common areas.
-- **Stripe Integration (`PaymentProcessing`)**: Secure collection and refund management for reservation security deposits and rental fees.
-- **Contract Verification (`DocumentProcessing`)**: Automated validation of rental agreements and liability waivers.
-- **Dynamic Access Windows**: SQL triggers (`gcal_sync_trigger.sql`) automatically grant temp fob permissions during active reservation windows and revoke them upon expiration.
+### 3. UHPPOTED Card & Time Profile Synchronization
+- Card updates are pushed through the UHPPOTE API layer.
+- Time-profile changes and first-card rules are applied through controller-native structures.
+- Tasklist refresh ensures the latest configuration is active on the device.
 
-### 4. Google Calendar Two-Way Sync
-- Seamlessly synchronizes reservation bookings with Google Calendar (`gcalendar_event.py`).
-- Translates Google Calendar events into temporary door access permissions.
+### 4. Clubhouse Reservations & Payment Processing
+- Reservation calendars and access windows remain a key operational function.
+- Stripe integration handles deposits and fees.
+- Document processing validates agreements and waivers.
+- Temporal access windows continue to be created from reservation events and calendar syncs.
 
-### 5. Web Management UI (`BeSeen_web`)
-- Responsive management dashboard built with Flask, semantic HTML5, and custom styling.
-- Features real-time tables, reservation tracking, deposit ledgers, access rule configurations, and metrics visualization.
+### 5. Google Calendar Integration
+- Booking events are synchronized with Google Calendar.
+- Event-driven permission windows are translated into door access behavior.
 
-### 6. Observability & Metrics Engine
-- **Chart.js Dashboard**: Visualizes controller online/offline status, daily swipe counts, hardware latency, and active fob statistics.
-- **Post-Sync Quality Checks**: Automated metric gathering post-synchronization pass (`collect_metrics.py`).
+### 6. Web Dashboard & Observability
+- Flask dashboard for operations, access administration, reservations, deposits, and audit information.
+- Metrics collection and post-sync validation monitor controller health and permission integrity.
 
 ---
 
-## Component Topology & Docker Services
+## Backend Processes
 
-`HOA_OS` is packaged with Docker Compose for seamless containerized deployment:
+The major backend processes now reflect the UHPPOTED architecture:
 
-| Container Service | Entry Command | Description |
+| Process | Role | UHPPOTED-specific behavior |
 | :--- | :--- | :--- |
-| `hoa-os` | `hoa_os_web` / `BeSeen_web` | Flask Web Application & REST management server running on port `5000`. |
-| `doorcontroller` | `sync_controller --daemon` | Background multi-threaded daemon synchronizing ACL rules with door controllers. |
-| `trimfobs` | `trim_fobs --daemon` | Automated key fob maintenance daemon. |
-| `postgres` | PostgreSQL Container | Database container with pre-configured schemas, triggers, and views (`init/`). |
-| `watchtower` | Watchtower Container | Automated container update manager monitoring container images. |
-
----
-
-## Configuration
-
-Configuration is managed via YAML (`config.yaml`) or environment variables.
-
-### Candidate Configuration File Locations
-1. `APP_CONFIG_DIR/config.yaml`
-2. `./config/config.yaml`
-3. `/etc/door_controller/config.yaml`
-
-### Key Configuration Parameters
-
-```yaml
-settings:
-  # PostgreSQL Connection String
-  postgres_connect_string: "postgresql://wentworth_user:ww_s3cret@postgres:5432/wntworth_db"
-
-  # Target Door Controller Board URLs
-  urls:
-    - "http://192.168.1.100"
-    - "http://69.21.119.147"
-
-  # REST API Service Endpoint (optional, defaults to http://beseen-api:5000)
-  api_url: "http://beseen-api:5000"
-
-  # Authentication credentials for hardware controllers
-  username: "admin"
-  password: "admin_password"
-
-  # Synchronization parameters
-  recovery_delay: 5      # Seconds to wait for controller board recovery
-  retry_attempts: 3      # Number of retries on connection error
-  throttle_delay: 0.15   # Delay (seconds) between fob checks
-  max_batch_size: 10     # Max fobs per sync batch
-  limit_changes: null    # Optional limit on mutating changes per sync pass
-```
-
-### Environment Variables
-
-| Variable | Description | Default |
-| :--- | :--- | :--- |
-| `APP_CONFIG_DIR` | Path to application config directory | `/app/config` |
-| `BESEEN_API_URL` / `API_URL` | Override URL for BeSeen REST API service | `http://beseen-api:5000` |
-| `POSTGRES_USER` | PostgreSQL superuser username | `wentworth_user` |
-| `POSTGRES_PASSWORD` | PostgreSQL database password | `ww_s3cret` |
-| `POSTGRES_DB` | PostgreSQL database name | `wntworth_db` |
-| `TZ` | Container Timezone | `America/New_York` |
-
----
-
-## Seamless REST API Integration (`ApiClient`)
-
-`HOA_OS` features a dual-layer communication engine via `ApiClient`:
-
-1. **REST API Mode**: When the `beseen-api` REST service is active, `ApiClient` routes fob lookups, additions, deletions, and ACL permission updates through REST endpoints (`/api/fob`, `/api/fob/permissions`, etc.).
-2. **Automatic Hardware Fallback**: If the REST API endpoint is unreachable or offline, `ApiClient` transparently falls back to direct `DataManager` HTTP communication with the physical hardware controllers.
+| `watcher.py` | Monitors database change sets and applies controller updates | Pulls from `uhppoted` change views and pushes card/time-profile payloads to the controller |
+| `update_access_v2.py` | Synchronizes permission state across controllers | Uses the updated access/control abstraction and database-derived expected permission sets |
+| `trim_fobs.py` | Removes expired or orphaned fobs | Executes cleanup against the broader door-access model after controller synchronization |
+| `collect_metrics.py` | Collects controller health and validation metrics | Measures the health of the controller layer and sync correctness after UHPPOTED updates |
+| `deploy_triggers.py` | Deploys DB functions and trigger logic | Configures the database-side synchronization pipeline used by the UHPPOTED change model |
 
 ---
 
 ## Database Architecture & Init Scripts
 
-The `init/` directory contains initialization scripts executed sequentially when provisioning PostgreSQL:
+The `init/` directory contains the database-side enforcement layer for the application. These scripts are part of the system moving onto the UHPPOTED-based change and synchronization model.
 
 | File | Purpose |
 | :--- | :--- |
-| `01_init_db.sql` | Primary table schema definitions (`t_keyswipes`, `t_keyfobs`, `t_doors`, etc.). |
-| `02_f_get_runtimes.sql` | Functions calculating controller execution times. |
-| `03_fob_sync_trigger.sql` | SQL triggers monitoring key fob changes. |
-| `04_observability.sql` | Metrics, health tracking, and observability logging tables. |
-| `05_f_get_permissions.sql` | Stored procedures deriving expected permissions per fob and door CIDR. |
-| `06_gcal_sync_trigger.sql` | Triggers synchronizing calendar events with temporal door permissions. |
-| `07_v_export_runtimes.sql` | Database views exposing runtime statistics. |
-| `08_f_get_group_for_runtime.sql` | Group mapping lookup functions. |
-| `09_create_reservation_tables.sql` | Reservation ledgers and deposit tracking tables. |
+| `01_init_db.sql` | Base schema for access, keyfobs, doors, logs, and operational tables. |
+| `02_f_get_runtimes.sql` | Controller timing and runtime-derived calculations. |
+| `03_fob_sync_trigger.sql` | Trigger logic for key fob changes and synchronization events. |
+| `04_observability.sql` | Metrics and health tracking tables. |
+| `05_f_get_permissions.sql` | Permission derivation and expected ACL generation. |
+| `06_gcal_sync_trigger.sql` | Reservation and calendar-driven access updates. |
+| `07_v_export_runtimes.sql` | Runtime and exported reporting views. |
+| `08_f_get_group_for_runtime.sql` | Group mapping and runtime permission lookup. |
+| `09_create_reservation_tables.sql` | Reservation ledger and deposit tables. |
 
 ---
 
-## CLI & Execution Commands
+## Configuration
 
-When installed via `setup.py`, the following console entry points are available:
+Configuration is stored in YAML and environment variables, but the backend now expects a UHPPOTED-aware deployment model.
+
+### Example configuration
+
+```yaml
+settings:
+  database:
+    connect_string: "postgresql://wentworth_user:ww_s3cret@postgres:5432/wntworth_db"
+
+  controller:
+    base_url: "http://127.0.0.1:8080"
+    controller_id: 405419896
+
+  synchronization:
+    recovery_delay: 5
+    retry_attempts: 3
+    throttle_delay: 0.15
+    max_batch_size: 10
+    limit_changes: null
+```
+
+### Environment variables
+
+| Variable | Description | Typical value |
+| :--- | :--- | :--- |
+| `APP_CONFIG_DIR` | App configuration directory | `/app/config` |
+| `POSTGRES_USER` | PostgreSQL user | `wentworth_user` |
+| `POSTGRES_PASSWORD` | PostgreSQL password | `ww_s3cret` |
+| `POSTGRES_DB` | Database name | `wntworth_db` |
+| `TZ` | Timezone | `America/New_York` |
+
+---
+
+## Operational model
+
+The current operational model is:
+
+1. The application stores access decisions and resident state in PostgreSQL.
+2. SQL and trigger logic detect relevant changes.
+3. The watcher process reads the UHPPOTED synchronization views.
+4. The controller adapter converts those records into UHPPOTE card/time-profile operations.
+5. The controller task list is refreshed so the new state becomes active.
+6. Metrics and validation checks confirm the controller state matches the expected DB state.
+
+This is the main architectural shift: the controller layer is no longer treated as a bespoke BeSeen endpoint; it is now an active, database-synchronized UHPPOTE device ecosystem that HOA_OS manages through the `uhppoted` integration layer.
+
+---
+
+## CLI & execution commands
+
+When installed via `setup.py`, the system exposes these operational entry points:
 
 ```bash
 # Start the web management dashboard
-BeSeen_web
+hoa_os_web
 
-# Run single synchronization pass across all configured door controllers
+# Run a single synchronization pass across configured controllers
 sync_controller
 
-# Run synchronization engine as a periodic daemon
+# Run the synchronization engine as a daemon
 sync_controller --daemon
 
-# Manually trigger fob trimming & expiration cleanup
+# Trigger key fob cleanup and expiration handling
 trim_fobs
 
 # Deploy database triggers and functions
 deploy_triggers
 
-# Collect controller observability stats
+# Collect controller observation and validation metrics
 collect_metrics
 ```
 
 ---
 
-## Deployment & Running Locally
+## Deployment & Local Development
 
-### Using Docker Compose (Recommended)
+### Using Docker Compose
 
 ```bash
-# Start all HOA_OS services in detached mode
 docker compose up -d
-
-# View service logs
 docker compose logs -f hoa-os
 ```
 
-### Running Locally with Virtual Environment
+### Running locally with a virtual environment
 
 ```bash
-# Activate virtual environment
 source my_venv/bin/activate
-
-# Install dependencies
 pip install -e .
-
-# Run unit tests
 python3 -m unittest discover tests
 ```
 
 ---
+
+## Notes
+
+- The application still includes legacy naming and older BeSeen references in some modules and comments during the migration window.
+- The effective runtime architecture is now UHPPOTED-backed and database-driven.
+- The README is intended to reflect the current behavior and the scale of the backend change, rather than the earlier BeSeen assumptions.
 
 
