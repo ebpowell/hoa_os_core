@@ -461,23 +461,57 @@ Fields:
 
 
 -- First-card permissions
-CREATE TABLE IF NOT EXISTS uhppoted.firstcard (
-    identifier TEXT NOT NULL,
-    controller_id INT NOT NULL,
-    door_1 BOOLEAN NOT NULL DEFAULT FALSE,
-    door_2 BOOLEAN NOT NULL DEFAULT FALSE,
-    door_3 BOOLEAN NOT NULL DEFAULT FALSE,
-    door_4 BOOLEAN NOT NULL DEFAULT FALSE,
-    PRIMARY KEY (identifier, controller_id)
-);
+\-- Table storing per-event type FirstCard trigger flags 
+CREATE TABLE IF NOT EXISTS uhppoted.firstcard ( 
+	identifier TEXT NOT NULL, 
+	controller_id INT NOT NULL, 
+	door_1 BOOLEAN NOT NULL DEFAULT FALSE, 
+	door_2 BOOLEAN NOT NULL DEFAULT FALSE, 
+	door_3 BOOLEAN NOT NULL DEFAULT FALSE, 
+	door_4 BOOLEAN NOT NULL DEFAULT FALSE, 
+	PRIMARY KEY (identifier, controller_id) );
 
-CREATE OR REPLACE VIEW uhppoted.v_firstcard AS
-SELECT controller_id, identifier, door_1, door_2, door_3, door_4
-FROM uhppoted.firstcard;
+-- Card-level FirstCard permissions view 
+CREATE OR REPLACE VIEW uhppoted.v_firstcard AS 
+	SELECT controller_id, 
+		identifier, 
+		door_1, 
+		door_2, 
+		door_3, 
+		door_4 
+	FROM uhppoted.firstcard;
+
+
+CREATE OR REPLACE VIEW uhppoted.v_door_firstcard AS 
+WITH active_events AS 
+( 
+	SELECT DISTINCT d.controller AS controller_id, 
+		d.door_no AS door_id, 
+		chr.from_time AS start_time, 
+		chr.to_time AS end_time, 
+		1 AS active_mode, -- 1: NORMALLY_OPEN (holds door open after first valid swipe) 
+		3 AS inactive_mode, -- 3: CONTROLLED (reverts to standard access control after schedule ends) 
+		uhppoted.f_get_weekdays_json(chr.reservation_date) AS weekdays,
+		d.controller
+	FROM key_fobs.clubhouse_reservations chr 
+	INNER JOIN door_controller.door d ON d.door_id = chr.door_id 
+	CROSS JOIN ( SELECT NOW() AT TIME ZONE 'America/New_York' AS now_ny ) r 
+	WHERE chr.reservation_date = r.now_ny::DATE AND chr.payment_made = TRUE 
+	AND chr.deposit_on_file = TRUE AND chr.agreement_received = TRUE 
+) 
+SELECT controller_id, 
+	door_id, 
+	TO_CHAR(start_time, 'HH24:MI') AS start_time, 
+	TO_CHAR(end_time, 'HH24:MI') AS end_time, 
+	active_mode, 
+	inactive_mode, 
+	weekdays 
+FROM active_events;
 
 
 /*
- * set_firstcard(controller, door, firstcard)
+
+ *  * set_firstcard(controller, door, firstcard)
 
 controller  uint32|tuple  controller serial number or (id, address, protocol) tuple
 door        uint8         door ID [1..4]
@@ -597,3 +631,8 @@ SELECT uhppoted.v_view_to_json_filtered(
     2
 );
 
+SELECT uhppoted.v_view_to_json_filtered(
+    'uhppoted.v_door_firstcard'::regclass,
+    'controller_id'::text,
+    1
+);
