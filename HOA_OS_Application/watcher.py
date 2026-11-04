@@ -34,9 +34,15 @@ class Watcher:
                     elif table_change == "static_time_profile":
                         view_name = "uhppoted.v_static_timeprofile"
                         filter_column = "controller_id"
-                    else:
+                    elif table_change == "event_time_profile":
                         view_name = "uhppoted.v_event_timeprofile"
                         filter_column = "controller_id"
+                    elif table_change == "door_firstcard":
+                        view_name = "uhppoted.v_door_firstcard"
+                        filter_column = "controller_id"
+                    else:
+                        log_warning(f"Unknown table_change type: {table_change}")
+                        continue
 
                     cur.execute(
                         sql.SQL(
