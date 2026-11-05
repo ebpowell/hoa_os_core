@@ -11,9 +11,6 @@ settings:
   controller_urls:
     - 192.168.1.5
     - 192.168.1.6
-uhppoted:
-  bind: 0.0.0.0
-  broadcast: 255.255.255.255:60000
 gcal:
   sync_mode: application  # Options: application, database, both, disabled
   service_account_file: config/service_account.json
@@ -24,4 +21,3 @@ ssl:
   enabled: false
   cert_file: config/certs/server.crt
   key_file: config/certs/server.key
-

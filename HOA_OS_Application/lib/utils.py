@@ -38,18 +38,27 @@ def log_warning(message, exc_info=False):
 
 
 
-def load_config(config_filename = 'config.yaml'):
+def load_config(config_filename=None):
     """
-    Loads a YAML configuration file.
-    Searches in candidate directories (APP_CONFIG_DIR, /app/config, /etc/hoa_os,
-    ~/.config/hoa_os, ./config, and legacy /etc/door_controller, ~/.config/door_controller).
+    Loads a role-specific YAML configuration file unless a path is provided.
+    HOA_OS_MODE=edge selects edge.yaml; other modes select webapp.yaml.
+    Searches APP_CONFIG_DIR, /app/config, /etc/hoa_os, ~/.config/hoa_os,
+    ./config, and legacy /etc/door_controller and ~/.config/door_controller.
     Returns {} if no configuration file can be found.
     """
     candidate_dirs = []
     try:
         import yaml
 
-        if config_filename == 'config.yaml':
+        if config_filename is None:
+            config_filename = os.getenv('APP_CONFIG_FILE')
+            if not config_filename:
+                mode = os.getenv('HOA_OS_MODE', 'webapp').strip().lower()
+                config_filename = 'edge.yaml' if mode == 'edge' else 'webapp.yaml'
+
+        if os.path.isabs(config_filename) or os.path.dirname(config_filename):
+            config_path = config_filename if os.path.exists(config_filename) else None
+        else:
             env_dir = os.getenv('APP_CONFIG_DIR')
             if env_dir:
                 candidate_dirs.append(env_dir)
@@ -59,7 +68,6 @@ def load_config(config_filename = 'config.yaml'):
                     '/etc/hoa_os',
                     os.path.expanduser('~/.config/hoa_os'),
                     './config',
-                    # Legacy locations (pre-decoupling deployments)
                     '/etc/door_controller',
                     os.path.expanduser('~/.config/door_controller'),
                 ])
@@ -70,15 +78,13 @@ def load_config(config_filename = 'config.yaml'):
                 if os.path.exists(possible_path):
                     config_path = possible_path
                     break
-        else:
-            # If a specific config file path is provided, use it directly
-            config_path = config_filename if os.path.exists(config_filename) else None
 
         if config_path:
             with open(config_path, 'r') as f:
                 return yaml.safe_load(f) or {}
 
-        log_error(f"Config file '{config_filename}' not found in candidate directories: {candidate_dirs}")
+        search_location = candidate_dirs or [os.path.dirname(config_filename) or '.']
+        log_error(f"Config file '{config_filename}' not found in candidate directories: {search_location}")
         return {}
 
     except Exception as e:

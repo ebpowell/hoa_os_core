@@ -1,0 +1,8 @@
+app_name: HOA_OS
+environment: default
+version: 0.1.0
+settings:
+  postgres_connect_string: host=192.168.51.250 dbname=wntworth_db user=wentworth_user password=ww_s3cret
+uhppoted:
+  bind: 0.0.0.0
+  broadcast: 255.255.255.255:60000

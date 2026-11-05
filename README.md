@@ -181,23 +181,20 @@ The `init/` directory contains the database-side enforcement layer for the appli
 
 Configuration is stored in YAML and environment variables, but the backend now expects a UHPPOTED-aware deployment model.
 
+### Role-specific configuration files
+
+The configuration directory contains separate files for each deployment role:
+
+- `config/edge.yaml`: onsite database connection, controller addresses, and UHPPOTED bind/broadcast settings.
+- `config/webapp.yaml`: web application and related tools, including database, Google Calendar, API compatibility, and SSL settings.
+
+The same PostgreSQL connection setting is present in both files because the edge worker and web application each connect to the system-of-record database. Set it appropriately for each installation. `HOA_OS_MODE=edge` selects the edge file; other modes select the webapp file. `APP_CONFIG_FILE` can select an explicit file and takes precedence.
+
 ### Example configuration
 
 ```yaml
 settings:
-  database:
-    connect_string: "postgresql://wentworth_user:ww_s3cret@postgres:5432/wntworth_db"
-
-  controller:
-    base_url: "http://127.0.0.1:8080"
-    controller_id: 405419896
-
-  synchronization:
-    recovery_delay: 5
-    retry_attempts: 3
-    throttle_delay: 0.15
-    max_batch_size: 10
-    limit_changes: null
+    postgres_connect_string: "postgresql://wentworth_user:ww_s3cret@postgres:5432/wntworth_db"
 
 uhppoted:
     bind: "0.0.0.0"
@@ -211,6 +208,8 @@ uhppoted:
 | Variable | Description | Typical value |
 | :--- | :--- | :--- |
 | `APP_CONFIG_DIR` | App configuration directory | `/app/config` |
+| `APP_CONFIG_FILE` | Explicit config filename or path; overrides mode selection | `edge.yaml` |
+| `HOA_OS_MODE` | Selects edge config when `edge`; otherwise selects webapp config | `edge` or `cloud` |
 | `POSTGRES_USER` | PostgreSQL user | `wentworth_user` |
 | `POSTGRES_PASSWORD` | PostgreSQL password | `ww_s3cret` |
 | `POSTGRES_DB` | Database name | `wntworth_db` |
