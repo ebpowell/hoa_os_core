@@ -13,6 +13,7 @@ on:
 env:
   REGISTRY: ghcr.io
   HOA_OS_IMAGE: ${{ github.repository }}/hoa-os-app
+  HOA_OS_EDGE_IMAGE: ${{ github.repository }}/hoa-os-edge
   POSTGRES_IMAGE: ${{ github.repository }}/postgres
 
 jobs:
@@ -28,6 +29,10 @@ jobs:
           - name: HOA OS Application
             dockerfile: Dockerfile.hoa-os-app
             image_name: hoa-os-app
+            context: .
+          - name: HOA OS Edge Application
+            dockerfile: Dockerfile.edge
+            image_name: hoa-os-edge
             context: .
           - name: Postgres backend
             dockerfile: Dockerfile.postgres
