@@ -9,56 +9,48 @@ This README reflects the backend refactor that moved `HOA_OS` onto a UHPPOTED-dr
 ## Architecture Overview
 
 ```mermaid
-flowchart TD
-    subgraph Client Layer
-        UI[Flask Web App / Management Dashboard]
-        CLI[CLI operations: sync, trim, metrics, deploy]
+flowchart LR
+    Managers[Managers and residents]
+
+    subgraph Cloud["Cloud deployment: docker-compose.cloud.yaml"]
+        Web[hoa-os-web<br/>Flask dashboard and application]
+        WebBinding[UHPPOTED Python binding<br/>in web process]
+        DB[(PostgreSQL<br/>system of record)]
+        SQL[Views, triggers, and functions]
+        Web --> DB
+        DB --- SQL
+        Web --> WebBinding
     end
 
-    subgraph Application Layer
-        WebApp[HOA_OS web application]
-        SyncEngine[Access synchronizer / controller scheduler]
-        Watcher[uhppoted change watcher]
-        TrimEngine[Trim fobs daemon]
-        MetricsEngine[Metrics collector]
+    subgraph Site["Onsite deployment: docker-compose.edge.yaml"]
+        Edge[edge-sync<br/>database watcher]
+        EdgeBinding[UHPPOTED Python bindings<br/>watcher card and profile sync]
+        Trim[trim_fobs CLI<br/>on-demand reconciliation]
+        Rest[uhppoted-rest<br/>HTTP API on port 8080]
+        Updates[Watchtower]
+        Edge --> EdgeBinding
+        Trim --> EdgeBinding
+        Updates -. updates .-> Edge
+        Updates -. updates .-> Rest
     end
 
-    subgraph Data Layer
-        Postgres[(PostgreSQL)]
-        SQL[SQL triggers, views, stored procedures]
-        UHPPOTED[(uhppoted schema / change tables)]
-    end
+    Controllers[UHPPOTE door controllers]
+    Stripe[Stripe]
+    Calendar[Google Calendar]
+    Documents[Document processing]
 
-    subgraph Hardware Layer
-        Sidecar[UHPPOTE REST sidecar / uhppoted driver]
-        Controllers[UHPPOTE door controllers]
-    end
-
-    subgraph External Systems
-        Stripe[Stripe payments]
-        GCal[Google Calendar sync]
-        Docs[Document verification]
-    end
-
-    UI --> WebApp
-    CLI --> SyncEngine
-    WebApp --> Postgres
-    WebApp --> Stripe
-    WebApp --> GCal
-    WebApp --> Docs
-
-    SyncEngine --> Postgres
-    SyncEngine --> Sidecar
-    Watcher --> Postgres
-    Watcher --> Sidecar
-    TrimEngine --> Postgres
-    TrimEngine --> Sidecar
-    MetricsEngine --> Postgres
-
-    Postgres --> SQL
-    Postgres --> UHPPOTED
-    Sidecar --> Controllers
+    Managers --> Web
+    Edge <-->|Protected PostgreSQL connection<br/>poll changes and read expected state| DB
+    Trim -->|read expected controller cards| DB
+    EdgeBinding -->|Local UDP| Controllers
+    Rest -->|Local controller API| Controllers
+    Web --> Stripe
+    Web --> Calendar
+    Web --> Documents
+    WebBinding -. onsite routing required .-> Controllers
 ```
+
+The dashed web-to-controller path is a deployment limitation: the current web unlock handler calls the UHPPOTED binding inside `hoa-os-web`; it is not yet proxied through the onsite edge service.
 
 ---
 
@@ -294,34 +286,19 @@ The project is designed for a hybrid deployment model that matches the controlle
 This is the deployment split now represented in the repository:
 
 ```text
-┌───────────────────────────────┐
-│ Cloud tier                    │
-│                               │
-│  hoa-os-web                   │
-│  PostgreSQL                   │
-│  Flask dashboard / admin API  │
-│  Stripe / calendar / docs     │
-└───────────────┬───────────────┘
-        │
-        │ database / API traffic
-        │
-┌───────────────▼───────────────┐
-│ Edge tier                     │
-│                               │
-│  edge-sync                    │
-│  UHPPOTED watcher             │
-│  uhppoted-rest API             │
-│  Python bindings              │
-│  local controller comms       │
-│  card/time-profile sync       │
-└───────────────┬───────────────┘
-        │
-        │ UDP / local controller network
-        │
-    ┌───────▼────────┐
-    │ UHPPOTE         │
-    │ controllers     │
-    └─────────────────┘
+Cloud site                                              Onsite controller site
++------------------------------+       +-----------------------------------+
+| hoa-os-web                   |<----->| edge-sync                         |
+| PostgreSQL and SQL logic     |  VPN  | watcher / UHPPOTED Python bindings|
++------------------------------+       | uhppoted-rest API :8080           |
+                         | Watchtower                        |
+                         +----------------+------------------+
+                                 |
+                                local UDP
+                                 v
+                          +---------------------------+
+                          | UHPPOTE controllers       |
+                          +---------------------------+
 ```
 
 The repository includes separate compose files for the edge and cloud roles. The edge runtime communicates directly with the UHPPOTED controller network while the main web app and database run centrally.
