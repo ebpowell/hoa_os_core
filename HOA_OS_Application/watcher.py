@@ -4,8 +4,15 @@ from typing import List, Optional
 from datetime import datetime
 from psycopg2 import connect, sql
 from HOA_OS_Application.lib.DoorControllerAdapter import UhppoteRestProvider
-from HOA_OS_Application.lib.base import DoorAccessCard
+from HOA_OS_Application.lib.base import DoorAccessCard, u as uhppote_client
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error, log_warning
+
+
+def unlock_door(controller_id: int, door_no: int) -> bool:
+    """Send a door-open command through the UHPPOTED controller client."""
+    response = uhppote_client.open_door(controller_id, door_no)
+    return response is not None and bool(response.opened)
+
 
 class Watcher:
     def __init__(self, poll_interval: int = 1200):
@@ -14,9 +21,9 @@ class Watcher:
         self.poll_interval = poll_interval
         self.last_sync_time: Optional[datetime] = None
         config = load_config()
-        connect_string = config.settings.get("database", {}).get("connect_string")
+        connect_string = config.get("settings", {}).get("postgres_connect_string")
         if not connect_string:
-            log_warning("Database connection string not found in configuration.")   
+            raise ValueError("settings.postgres_connect_string not found in configuration.")
         self.db_con = connect(connect_string)
         # Get the contollers from the database
         self.controllers = self.get_controllers_from_db()

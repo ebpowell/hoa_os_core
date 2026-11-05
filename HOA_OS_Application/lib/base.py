@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+import os
 from typing import List, Optional
 from datetime import datetime
 from pydantic import BaseModel
@@ -9,8 +10,17 @@ from .utils import load_config, log_info, log_error, log_warning
 
 
 
-# Initialize UHPPOTE client
-u = uhppote.Uhppote(bind='0.0.0.0', broadcast='255.255.255.255:60000')
+def create_uhppote_client(config=None):
+    config = config if config is not None else load_config()
+    uhppoted_config = config.get("uhppoted", {})
+    bind = os.getenv("UHPPOTE_BIND") or uhppoted_config.get("bind", "0.0.0.0")
+    broadcast = os.getenv("UHPPOTE_BROADCAST") or uhppoted_config.get(
+        "broadcast", "255.255.255.255:60000"
+    )
+    return uhppote.Uhppote(bind=bind, broadcast=broadcast)
+
+
+u = create_uhppote_client()
 CONTROLLER_ID = 405419896
 
 class DoorAccessCard(BaseModel):
@@ -57,9 +67,9 @@ class Watcher:
         self.poll_interval = poll_interval
         self.last_sync_time: Optional[datetime] = None
         config = load_config()
-        connect_string = config.settings.get("database", {}).get("connect_string")
+        connect_string = config.get("settings", {}).get("postgres_connect_string")
         if not connect_string:
-            log_warning("Database connection string not found in configuration.")   
+            raise ValueError("settings.postgres_connect_string not found in configuration.")
         self.db_con = connect(connect_string)
 
 

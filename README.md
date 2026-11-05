@@ -198,7 +198,13 @@ settings:
     throttle_delay: 0.15
     max_batch_size: 10
     limit_changes: null
+
+uhppoted:
+    bind: "0.0.0.0"
+    broadcast: "255.255.255.255:60000"
 ```
+
+`UHPPOTE_BIND` and `UHPPOTE_BROADCAST` environment variables override the corresponding YAML values. The Docker Compose edge service supplies these variables for the onsite controller network.
 
 ### Environment variables
 
@@ -208,6 +214,8 @@ settings:
 | `POSTGRES_USER` | PostgreSQL user | `wentworth_user` |
 | `POSTGRES_PASSWORD` | PostgreSQL password | `ww_s3cret` |
 | `POSTGRES_DB` | Database name | `wntworth_db` |
+| `UHPPOTE_BIND` | Local address/interface used by UHPPOTED | `0.0.0.0` |
+| `UHPPOTE_BROADCAST` | UHPPOTE UDP broadcast address and port | `255.255.255.255:60000` |
 | `TZ` | Timezone | `America/New_York` |
 
 ---

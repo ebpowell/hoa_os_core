@@ -1,15 +1,12 @@
 """
-HOA OS - BeSeen Door Controller API Client Module
+DEPRECATED: Legacy BeSeen Door Controller API Client.
 
-Provides a unified client interface (ApiClient) for communicating with the
-BeSeen Door Controller REST API server (beseen-api).
-
-This is the ONLY integration point between HOA_OS and the BeSeen codebase.
-HOA_OS never imports BeSeen code and never holds door-controller credentials;
-all hardware operations are delegated over HTTP.
+Retained for compatibility with archived workflows. Active controller operations
+should use the UHPPOTED integration instead.
 """
 
 import os
+import warnings
 from urllib.parse import urlsplit, urlunsplit
 import requests
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error
@@ -18,7 +15,14 @@ DEFAULT_API_URL = 'http://beseen-api'
 DEFAULT_API_PORT = 5000
 
 class ApiClient:
+    """Deprecated client retained for legacy BeSeen API integrations."""
+
     def __init__(self, api_url=None, port=None, timeout=None, config=None, ssl=False):
+        warnings.warn(
+            "ApiClient is deprecated; use the UHPPOTED integration instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         if config is None:
             config = load_config()
         settings = config.get('settings', {}) if isinstance(config, dict) else {}

@@ -1279,14 +1279,14 @@ class FobDatabaseManager:
             else:
                 cidr = controller_ip
             query = """
-                SELECT door_id, door_no, door_desc, controller_ip 
+                SELECT door_id, door_no, door_desc, controller AS controller_id, controller_ip
                 FROM door_controller.door 
                 where controller_ip = %s 
                 ORDER BY door_id ASC;"""
         else:
             cidr = None
             query = """
-                            SELECT door_id, door_no, door_desc, controller_ip 
+                            SELECT door_id, door_no, door_desc, controller AS controller_id, controller_ip
                             FROM door_controller.door 
                             ORDER BY door_id ASC;"""
 

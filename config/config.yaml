@@ -5,21 +5,24 @@ settings:
   api_key: some_default_key
   log_level: INFO
   postgres_connect_string: host=192.168.51.250 dbname=wntworth_db user=wentworth_user password=ww_s3cret
-  iterations: 25
-  batch_size: 20
-  num_batches: 4
-  retry_attempts: 3
-  recovery_delay: 1
-  retry_sleep_seconds: 1
-  recurrence: 3600
-  metrics_sample_size: 20
-  metrics_sample_percent: 5.0
-  throttle_delay: 0.1
+  # iterations: 25
+  # batch_size: 20
+  # num_batches: 4
+  # retry_attempts: 3
+  # recovery_delay: 1
+  # retry_sleep_seconds: 1
+  # recurrence: 3600
+  # metrics_sample_size: 20
+  # metrics_sample_percent: 5.0
+  # throttle_delay: 0.1
   api_server:
     host: wentworthhoa.ddns.net
     port: 5005
   controller_urls:
     - 192.168.1.5
+uhppoted:
+  bind: 0.0.0.0
+  broadcast: 255.255.255.255:60000
 gcal:
   sync_mode: application  # Options: application, database, both, disabled
   service_account_file: config/service_account.json

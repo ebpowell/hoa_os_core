@@ -11,15 +11,11 @@ from HOA_OS_Application.lib.utils import (
     get_ssl_context,
     configure_app_security
 )
-from HOA_OS_Application.lib.api_client import ApiClient
+from HOA_OS_Application.watcher import unlock_door
 
 app = Flask(__name__)
 # Secret key is required for session and flash messaging.
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'hoa_os_secret_key_change_me')
-
-# NOTE: HOA_OS interacts with the BeSeen door controller exclusively through the
-# BeSeen REST API (see HOA_OS_Application.lib.api_client.ApiClient). No BeSeen
-# code or blueprints are imported or registered in this application.
 
 # Apply initial default security configuration
 _initial_ssl_cfg = get_ssl_config()
@@ -968,19 +964,18 @@ def unlock_door_route(door_id):
             return redirect(url_for('doors'))
             
         door_no = target_door['door_no']
+        controller_id = target_door['controller_id']
         door_desc = target_door['door_desc']
         controller_ip = str(target_door['controller_ip'])
         # Convert CIDR notation (x.x.x.x/32) to a bare IP address
         if controller_ip.endswith('/32'):
             controller_ip = controller_ip[:-3]
         controller_url = f"http://{controller_ip}"
-        log_info(f"Requesting remote unlock of '{door_desc}' (Door #{door_no}) on {controller_url} via BeSeen API")
-        # Hardware credentials are held by the BeSeen API service, not HOA_OS.
-        response = ApiClient().unlock_door(
-            door_no,
-            controller_url=controller_url,
-            door_desc=door_desc
+        log_info(
+            f"Requesting UHPPOTED remote unlock of '{door_desc}' (Door #{door_no}) "
+            f"on controller {controller_id} at {controller_url}"
         )
+        response = unlock_door(controller_id, door_no)
 
         current_user = session.get('username', 'system')
         with get_db_mgr()._get_connection() as conn:
@@ -989,7 +984,8 @@ def unlock_door_route(door_id):
                     cur,
                     current_user,
                     "Remote Door Unlock",
-                    f"Unlocked door '{door_desc}' (Door #{door_no}) on controller {controller_ip}"
+                    f"Unlocked door '{door_desc}' (Door #{door_no}) on controller "
+                    f"{controller_id} at {controller_ip}"
                 )
             conn.commit()
             
