@@ -29,7 +29,7 @@ from HOA_OS_Application.lib.utils import log_info, log_error, load_config, extra
 from HOA_OS_Application.lib.api_client import ApiClient
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
 from HOA_OS_Application.lib.controller_scheduler import ControllerScheduler
-from HOA_OS_Application.collect_metrics import collect_metrics_stats
+from HOA_OS_Application.archive.collect_metrics import collect_metrics_stats
 from HOA_OS_Application.lib.exceptions import ExternalSystemError
 
 
