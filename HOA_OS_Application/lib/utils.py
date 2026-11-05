@@ -81,7 +81,11 @@ def load_config(config_filename=None):
 
         if config_path:
             with open(config_path, 'r') as f:
-                return yaml.safe_load(f) or {}
+                config = yaml.safe_load(f) or {}
+            database_url = os.getenv('DATABASE_URL')
+            if database_url:
+                config.setdefault('settings', {})['postgres_connect_string'] = database_url
+            return config
 
         search_location = candidate_dirs or [os.path.dirname(config_filename) or '.']
         log_error(f"Config file '{config_filename}' not found in candidate directories: {search_location}")

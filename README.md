@@ -82,7 +82,7 @@ Rather than treating the controller as the source of truth, the backend now trea
 The watcher process in `HOA_OS_Application/watcher.py`:
 
 - polls `uhppoted.v_synch_changes`
-- extracts the relevant record types (`card`, `static_time_profile`, `event_time_profile`)
+- extracts the relevant record types (`card`, `static_time_profile`, `event_time_profile`, `first_card`)
 - serializes the corresponding view payloads
 - calls the UHPPOTE adapter to apply the change on controller hardware
 - marks the row as synchronized in `uhppoted.uhppoted_updates`
@@ -97,7 +97,7 @@ The synchronization engine still updates resident permissions and ACL state, but
 - time-profile synchronization
 - tasklist refresh after controller updates
 
-This is implemented in the shared controller abstraction layer, especially `HOA_OS_Application/lib/base.py`.
+This is implemented in the shared controller abstraction layer, specifically `HOA_OS_Application/lib/base.py`.
 
 ### 4. PostgreSQL schema and SQL patterns are now UHPPOTED-aware
 The application relies on Postgres objects under the `uhppoted` schema for synchronization metadata and change tracking. Background jobs and triggers now line up with the UHPPOTE database model rather than the older direct door controller schema.
@@ -131,8 +131,8 @@ Examples include:
 
 ### 4. Clubhouse Reservations & Payment Processing
 - Reservation calendars and access windows remain a key operational function.
-- Stripe integration handles deposits and fees.
-- Document processing validates agreements and waivers.
+- Stripe integration handles deposits and fees(To Do).
+- Document processing validates agreements and waivers(To Do).
 - Temporal access windows continue to be created from reservation events and calendar syncs.
 
 ### 5. Google Calendar Integration
@@ -140,8 +140,8 @@ Examples include:
 - Event-driven permission windows are translated into door access behavior.
 
 ### 6. Web Dashboard & Observability
-- Flask dashboard for operations, access administration, reservations, deposits, and audit information.
-- Metrics collection and post-sync validation monitor controller health and permission integrity.
+- Flask dashboard for operations, access administration, reservations, deposits, and audit information (To Do - Integrate with UHPPOTED datamodel).
+- Metrics collection and post-sync validation monitor controller health and permission integrity(To Do - Integrate with UHPPOTED datamodel).
 
 ---
 
@@ -262,12 +262,26 @@ collect_metrics
 
 ## Deployment & Local Development
 
-### Using Docker Compose
+### Hybrid Docker Compose deployment
+
+Run the cloud stack at the central site:
 
 ```bash
-docker compose up -d
-docker compose logs -f hoa-os
+docker compose -f docker-compose.cloud.yaml up -d --build
 ```
+
+Run the edge stack on the onsite device. Set `DATABASE_URL` in the shell or a Compose `.env` file to a PostgreSQL endpoint reachable over the site-to-cloud network (preferably a VPN):
+
+```bash
+DATABASE_URL='postgresql://wentworth_user:password@db.example.net:5432/wntworth_db' \\
+    docker compose -f docker-compose.edge.yaml up -d --build
+```
+
+The edge compose file runs `hoa-os-edge` with the Python `uhppoted` bindings installed, the official `uhppoted/restd` service for the REST endpoints on port 8080, and Watchtower. Both controller-facing services use host networking for local UDP/broadcast access. The REST API listens on the host network, so restrict access to trusted site devices with the host firewall or network controls.
+
+The cloud compose file contains only `hoa-os-web` and PostgreSQL. PostgreSQL binds to loopback by default. To allow edge access, set `POSTGRES_BIND_ADDRESS` to the cloud host's private/VPN interface address and allow port 5432 only over the protected site-to-cloud network; do not expose it directly to the public internet.
+
+Each compose file uses a separate configuration file: `config/edge.yaml` and `config/webapp.yaml`. `DATABASE_URL` overrides the YAML database string in the container environment.
 
 ### Edge + cloud deployment topology
 
@@ -296,6 +310,8 @@ This is the deployment split now represented in the repository:
 │                               │
 │  edge-sync                    │
 │  UHPPOTED watcher             │
+│  uhppoted-rest API             │
+│  Python bindings              │
 │  local controller comms       │
 │  card/time-profile sync       │
 └───────────────┬───────────────┘
@@ -308,14 +324,17 @@ This is the deployment split now represented in the repository:
     └─────────────────┘
 ```
 
-The repository includes an edge container configuration for this role, with `network_mode: host` so the runtime can communicate directly with the UHPPOTED controller network. The main web app and database remain deployable in a central service while the synchronization engine stays close to the access hardware.
+The repository includes separate compose files for the edge and cloud roles. The edge runtime communicates directly with the UHPPOTED controller network while the main web app and database run centrally.
 
-The Docker services now represent that split:
+The deployment services represent that split:
 
 - `hoa-os-web`: central Flask application and admin dashboard
 - `postgres`: PostgreSQL system-of-record database
-- `edge-sync`: on-site UHPPOTED synchronization worker
-- `watchtower`: optional image update service for deployed containers
+- `edge-sync`: on-site synchronization worker with Python UHPPOTED bindings
+- `uhppoted-rest`: on-site UHPPOTED REST endpoints
+- `watchtower`: edge image update service
+
+Run only the cloud deployment when desired by using `docker-compose.cloud.yaml`; install and start `docker-compose.edge.yaml` separately at each controller site.
 
 ### Running locally with a virtual environment
 
