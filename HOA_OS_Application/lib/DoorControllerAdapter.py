@@ -81,10 +81,25 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
 
         # 1. Update door FirstCard schedule
         status = u.set_firstcard(controller, door_id, firstcard_config)
-        
+
         # 2. Reload controller tasklist to activate changes
         u.refresh_tasklist(controller)
         return status
+
+    async def verify_door_firstcard_state(self, controller: int, json_data: dict | str) -> bool:
+        """Best-effort read-back verification for door-firstcard configuration.
+
+        The UHPPOTE library exposes door control state but not a dedicated first-card schedule getter,
+        so we validate that the controller remains reachable and the target door is present before
+        we treat the change as accepted.
+        """
+        data = json.loads(json_data) if isinstance(json_data, str) else json_data
+        door_id = int(data.get("door_id", 0))
+        if door_id <= 0:
+            return False
+
+        live = u.get_door_control(controller, door_id)
+        return live is not None and hasattr(live, "button")
 
     async def sync_card_from_json(self, controller: int, json_data: dict | str):
         """Parses Card JSON and provisions card access rules and FirstCard flags."""
@@ -104,3 +119,87 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
             pin=data.get("pin", 0),
             firstcard=firstcard_dict    # Maps door IDs to bool FirstCard trigger privileges
         )
+
+    async def verify_card_state(self, controller: int, json_data: dict | str) -> bool:
+        """Reads the live UHPPOTE card and compares it to the desired DB payload."""
+        data = json.loads(json_data) if isinstance(json_data, str) else json_data
+        card_number = int(data["card_number"])
+        live = u.get_card(controller, card_number)
+        if live is None:
+            return False
+
+        expected_permissions = {
+            1: int(data.get("doors", {}).get("door1", 0)),
+            2: int(data.get("doors", {}).get("door2", 0)),
+            3: int(data.get("doors", {}).get("door3", 0)),
+            4: int(data.get("doors", {}).get("door4", 0)),
+        }
+        current_permissions = {
+            1: int(getattr(live, "door_1", 0)),
+            2: int(getattr(live, "door_2", 0)),
+            3: int(getattr(live, "door_3", 0)),
+            4: int(getattr(live, "door_4", 0)),
+        }
+        if current_permissions != expected_permissions:
+            return False
+
+        expected_firstcard = {1: bool(data.get("firstcard", {}).get("1", False)), 2: bool(data.get("firstcard", {}).get("2", False)), 3: bool(data.get("firstcard", {}).get("3", False)), 4: bool(data.get("firstcard", {}).get("4", False))}
+        if getattr(live, "firstcard", {}) != expected_firstcard:
+            return False
+
+        if date.fromisoformat(data["start_date"]) != live.start_date:
+            return False
+        if date.fromisoformat(data["end_date"]) != live.end_date:
+            return False
+        if int(data.get("pin", 0)) != int(getattr(live, "pin", 0)):
+            return False
+
+        return True
+
+    async def verify_time_profile_state(self, controller: int, json_data: dict | str) -> bool:
+        """Reads the live UHPPOTE time profile and compares it to the desired DB payload."""
+        data = json.loads(json_data) if isinstance(json_data, str) else json_data
+        profile_id = int(data["profile_id"])
+        live = u.get_time_profile(controller, profile_id)
+        if live is None:
+            return False
+
+        weekdays = data.get("weekdays", {})
+        expected_weekdays = {
+            "monday": bool(weekdays.get("monday", False)),
+            "tuesday": bool(weekdays.get("tuesday", False)),
+            "wednesday": bool(weekdays.get("wednesday", False)),
+            "thursday": bool(weekdays.get("thursday", False)),
+            "friday": bool(weekdays.get("friday", False)),
+            "saturday": bool(weekdays.get("saturday", False)),
+            "sunday": bool(weekdays.get("sunday", False)),
+        }
+        current_weekdays = {
+            "monday": bool(getattr(live, "monday", False)),
+            "tuesday": bool(getattr(live, "tuesday", False)),
+            "wednesday": bool(getattr(live, "wednesday", False)),
+            "thursday": bool(getattr(live, "thursday", False)),
+            "friday": bool(getattr(live, "friday", False)),
+            "saturday": bool(getattr(live, "saturday", False)),
+            "sunday": bool(getattr(live, "sunday", False)),
+        }
+        if current_weekdays != expected_weekdays:
+            return False
+
+        if date.fromisoformat(data["start_date"]) != live.start_date:
+            return False
+        if date.fromisoformat(data["end_date"]) != live.end_date:
+            return False
+
+        for idx in range(1, 4):
+            expected_start = time.fromisoformat(data[f"segment_{idx}"]["start"])
+            expected_end = time.fromisoformat(data[f"segment_{idx}"]["end"])
+            current_start = getattr(live, f"segment_{idx}_start")
+            current_end = getattr(live, f"segment_{idx}_end")
+            if current_start != expected_start or current_end != expected_end:
+                return False
+
+        if int(data.get("linked_profile_id", 0)) != int(getattr(live, "linked_profile_id", 0)):
+            return False
+
+        return True
