@@ -262,6 +262,54 @@ docker compose up -d
 docker compose logs -f hoa-os
 ```
 
+### Edge + cloud deployment topology
+
+The project is designed for a hybrid deployment model that matches the controller installation pattern:
+
+- The edge service runs on-site, next to the UHPPOTE hardware.
+- The edge runtime owns local network access to the controller and runs the synchronization watcher.
+- The cloud tier hosts the web application, PostgreSQL database, reporting, and admin workflows.
+
+This is the deployment split now represented in the repository:
+
+```text
+┌───────────────────────────────┐
+│ Cloud tier                    │
+│                               │
+│  hoa-os-web                   │
+│  PostgreSQL                   │
+│  Flask dashboard / admin API  │
+│  Stripe / calendar / docs     │
+└───────────────┬───────────────┘
+        │
+        │ database / API traffic
+        │
+┌───────────────▼───────────────┐
+│ Edge tier                     │
+│                               │
+│  edge-sync                    │
+│  UHPPOTED watcher             │
+│  local controller comms       │
+│  card/time-profile sync       │
+└───────────────┬───────────────┘
+        │
+        │ UDP / local controller network
+        │
+    ┌───────▼────────┐
+    │ UHPPOTE         │
+    │ controllers     │
+    └─────────────────┘
+```
+
+The repository includes an edge container configuration for this role, with `network_mode: host` so the runtime can communicate directly with the UHPPOTED controller network. The main web app and database remain deployable in a central service while the synchronization engine stays close to the access hardware.
+
+The Docker services now represent that split:
+
+- `hoa-os-web`: central Flask application and admin dashboard
+- `postgres`: PostgreSQL system-of-record database
+- `edge-sync`: on-site UHPPOTED synchronization worker
+- `watchtower`: optional image update service for deployed containers
+
 ### Running locally with a virtual environment
 
 ```bash
@@ -274,8 +322,8 @@ python3 -m unittest discover tests
 
 ## Notes
 
-- The application still includes legacy naming and older BeSeen references in some modules and comments during the migration window.
-- The effective runtime architecture is now UHPPOTED-backed and database-driven.
-- The README is intended to reflect the current behavior and the scale of the backend change, rather than the earlier BeSeen assumptions.
+- Some migration artifacts and older naming still exist in comments or legacy modules during the transition period.
+- The effective runtime architecture is now UHPPOTED-backed, database-driven, and split between edge-local controller synchronization and centralized cloud services.
+- This README reflects the current behavior and deployment model rather than the older BeSeen assumptions.
 
 

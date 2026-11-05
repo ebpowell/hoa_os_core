@@ -1,0 +1,26 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    APP_ROLE=edge
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
+
+COPY HOA_OS_Application /app/HOA_OS_Application
+COPY DocumentProcessing /app/DocumentProcessing
+COPY GCal_Integration /app/GCal_Integration
+COPY PaymentProcessing /app/PaymentProcessing
+COPY setup.py /app/setup.py
+
+RUN pip install --no-cache-dir .
+
+RUN mkdir -p /app/config /app/log
+
+CMD ["python", "-m", "HOA_OS_Application.watcher"]

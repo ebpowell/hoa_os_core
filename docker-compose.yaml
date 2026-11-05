@@ -1,41 +1,91 @@
 
+version: "3.9"
 
-
+services:
   postgres:
-    image: ghcr.io/ebpowell/hoa_os/postgres:latest
     build:
       context: .
       dockerfile: Dockerfile.postgres
-    container_name: postgres
-    restart: always
-    ports:
-      - 5432:5432
-    volumes:
-      - /mnt/sda1/postgresql:/var/lib/postgresql/data
-      - ./init:/docker-entrypoint-initdb.d/
-      # Make sure container and host use the same Timezone
-      - /etc/localtime:/etc/localtime:ro
-      - /opt/data/door_controller/config:/app/config
-
+    image: hoa-os-postgres:latest
+    container_name: hoa-os-postgres
+    restart: unless-stopped
     environment:
-      - TZ=America/New_York
-      - PGTZ=America/New_York
-      - APP_CONFIG_DIR=/app/config
-      - POSTGRES_PASSWORD=ww_s3cret
-      - POSTGRES_USER=wentworth_user
-      - POSTGRES_DB=wntworth_db
+      TZ: America/New_York
+      PGTZ: America/New_York
+      POSTGRES_DB: ${POSTGRES_DB:-wntworth_db}
+      POSTGRES_USER: ${POSTGRES_USER:-wentworth_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ww_s3cret}
+      APP_CONFIG_DIR: /app/config
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d/
+      - ./config:/app/config
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wentworth_user} -d ${POSTGRES_DB:-wntworth_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  hoa-os-web:
+    build:
+      context: .
+      dockerfile: Dockerfile.hoa-os-app
+    image: hoa-os-web:latest
+    container_name: hoa-os-web
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: America/New_York
+      APP_CONFIG_DIR: /app/config
+      HOA_OS_MODE: cloud
+      DATABASE_URL: postgresql://${POSTGRES_USER:-wentworth_user}:${POSTGRES_PASSWORD:-ww_s3cret}@postgres:5432/${POSTGRES_DB:-wntworth_db}
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./config:/app/config
+    command: ["hoa_os_web"]
+
+  edge-sync:
+    build:
+      context: .
+      dockerfile: Dockerfile.edge
+    image: hoa-os-edge:latest
+    container_name: hoa-os-edge
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: America/New_York
+      APP_ROLE: edge
+      APP_CONFIG_DIR: /app/config
+      HOA_OS_MODE: edge
+      DATABASE_URL: postgresql://${POSTGRES_USER:-wentworth_user}:${POSTGRES_PASSWORD:-ww_s3cret}@127.0.0.1:5432/${POSTGRES_DB:-wntworth_db}
+      CLOUD_API_URL: http://127.0.0.1:5000
+      UHPPOTE_BIND: 0.0.0.0
+      UHPPOTE_BROADCAST: 255.255.255.255:60000
+    volumes:
+      - ./config:/app/config
+    command: ["python", "-m", "HOA_OS_Application.watcher"]
 
   watchtower:
     image: containrrr/watchtower:latest
-    container_name: watchtower
+    container_name: hoa-os-watchtower
     restart: unless-stopped
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
-      - WATCHTOWER_CLEANUP=true
-      - WATCHTOWER_POLL_INTERVAL=300 # Checks for new images every 300 seconds (5 minutes)
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_POLL_INTERVAL: "300"
     command:
-      - doorcontroller
-      - trimfobs
-      - hoa-os
-      - postgres
+      - hoa-os-web
+      - hoa-os-edge
+      - hoa-os-postgres
+
+volumes:
+  postgres_data:
