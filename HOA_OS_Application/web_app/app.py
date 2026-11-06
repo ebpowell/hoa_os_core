@@ -11,7 +11,7 @@ from HOA_OS_Application.lib.utils import (
     get_ssl_context,
     configure_app_security
 )
-from HOA_OS_Application.watcher import unlock_door
+from HOA_OS_Application.lib.edge_client import unlock_door
 
 app = Flask(__name__)
 # Secret key is required for session and flash messaging.

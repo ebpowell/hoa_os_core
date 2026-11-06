@@ -27,6 +27,7 @@ flowchart LR
         EdgeBinding[UHPPOTED Python bindings<br/>watcher card and profile sync]
         Trim[trim_fobs CLI<br/>on-demand reconciliation]
         Rest[uhppoted-rest<br/>HTTP API on port 8080]
+        EdgeAPI[edge-api<br/>authenticated unlock endpoint]
         Updates[Watchtower]
         Edge --> EdgeBinding
         Trim --> EdgeBinding
@@ -44,13 +45,14 @@ flowchart LR
     Trim -->|read expected controller cards| DB
     EdgeBinding -->|Local UDP| Controllers
     Rest -->|Local controller API| Controllers
+    Web -->|Unlock request over private VPN| EdgeAPI
+    EdgeAPI --> EdgeBinding
     Web --> Stripe
     Web --> Calendar
     Web --> Documents
-    WebBinding -. onsite routing required .-> Controllers
 ```
 
-The dashed web-to-controller path is a deployment limitation: the current web unlock handler calls the UHPPOTED binding inside `hoa-os-web`; it is not yet proxied through the onsite edge service.
+Remote unlocks are sent from `hoa-os-web` to the authenticated `edge-api` endpoint over the private site VPN. The edge service verifies the shared bearer token and confirms the controller/door pair exists in PostgreSQL before issuing the UHPPOTED command locally.
 
 ---
 
@@ -262,18 +264,18 @@ Run the cloud stack at the central site:
 docker compose -f docker-compose.cloud.yaml up -d --build
 ```
 
-Run the edge stack on the onsite device. Set `DATABASE_URL` in the shell or a Compose `.env` file to a PostgreSQL endpoint reachable over the site-to-cloud network (preferably a VPN):
+Run the edge stack on the onsite device. Set `DATABASE_URL` in the shell or a Compose `.env` file to a PostgreSQL endpoint reachable over the site-to-cloud network (preferably a VPN). Set `EDGE_API_BIND` to the onsite VPN interface address and `EDGE_UNLOCK_TOKEN` to a strong shared secret also configured for the cloud stack:
 
 ```bash
 DATABASE_URL='postgresql://wentworth_user:password@db.example.net:5432/wntworth_db' \\
     docker compose -f docker-compose.edge.yaml up -d --build
 ```
 
-The edge compose file runs `hoa-os-edge` with the Python `uhppoted` bindings installed, the official `uhppoted/restd` service for the REST endpoints on port 8080, and Watchtower. Both controller-facing services use host networking for local UDP/broadcast access. The REST API listens on the host network, so restrict access to trusted site devices with the host firewall or network controls.
+The edge compose file runs `hoa-os-edge` with the Python `uhppoted` bindings installed, the authenticated `edge-api` on the VPN interface (port 5001), the official `uhppoted/restd` service for REST endpoints (port 8080), and Watchtower. Controller-facing services use host networking for local UDP/broadcast access. Restrict both HTTP endpoints to trusted site devices with the host firewall or network controls; the unlock API must only be reachable over the private VPN.
 
 The cloud compose file contains only `hoa-os-web` and PostgreSQL. PostgreSQL binds to loopback by default. To allow edge access, set `POSTGRES_BIND_ADDRESS` to the cloud host's private/VPN interface address and allow port 5432 only over the protected site-to-cloud network; do not expose it directly to the public internet.
 
-Each compose file uses a separate configuration file: `config/edge.yaml` and `config/webapp.yaml`. `DATABASE_URL` overrides the YAML database string in the container environment.
+Each compose file uses a separate configuration file: `config/edge.yaml` and `config/webapp.yaml`. `DATABASE_URL` overrides the YAML database string in the container environment. Configure `EDGE_UNLOCK_URL` on the cloud stack as `http://<edge-vpn-address>:5001`; configure the same `EDGE_UNLOCK_TOKEN` on both stacks.
 
 ### Edge + cloud deployment topology
 
@@ -308,6 +310,7 @@ The deployment services represent that split:
 - `hoa-os-web`: central Flask application and admin dashboard
 - `postgres`: PostgreSQL system-of-record database
 - `edge-sync`: on-site synchronization worker with Python UHPPOTED bindings
+- `edge-api`: authenticated onsite endpoint for cloud-initiated door unlocks
 - `uhppoted-rest`: on-site UHPPOTED REST endpoints
 - `watchtower`: edge image update service
 

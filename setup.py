@@ -6,7 +6,7 @@ setup(
     version='0.2',
     packages=find_packages(exclude=['tests', 'tests.*', 'my_venv*', '.venv*']),
     install_requires=[
-        'requests', 'psycopg2-binary', 'PyYAML', 'Flask', 'Werkzeug',
+        'requests', 'psycopg2-binary', 'PyYAML', 'Flask', 'waitress', 'Werkzeug',
         'pyOpenSSL', 'cryptography',
     ],
 

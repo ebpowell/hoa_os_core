@@ -5,6 +5,7 @@ psycopg2-binary
 PyYaml
 web-browser
 Flask
+waitress
 pyOpenSSL
 cryptography
 google-api-python-client
