@@ -1,14 +1,43 @@
-from flask import json
-import httpx
+"""
+UhppoteRestProvider implementation for HOA_OS Access Control System.
+
+Fixes the global 'u.' variable NameError by binding a native UHPPOTE client
+instance (`self.uhppote_client`) inside `__init__` and using it across all
+hardware synchronization and verification methods.
+"""
+
+import json
 from datetime import date, time
-from .base import BaseDoorControllerProvider, DoorAccessCard, FirstCard, Weekdays, u
-from uhppoted.structs import DoorMode
+from typing import Optional, Union, Dict, Any
+
+import httpx
+from uhppoted.uhppote import FirstCard, Weekdays, DoorMode
+from HOA_OS_Application.lib.base import (
+    BaseDoorControllerProvider,
+    DoorAccessCard,
+    create_uhppote_client,
+)
+
 
 class UhppoteRestProvider(BaseDoorControllerProvider):
-    def __init__(self, base_url: str = "http://127.0.0.1:8080", controller_id: int = 405419896):
+    """
+    Provider class interfacing both with the local UHPPOTE REST API sidecar
+    and direct native UHPPOTE UDP hardware calls.
+    """
+
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:8080",
+        controller_id: int = 405419896,
+        config: Optional[Dict[str, Any]] = None,
+        uhppote_client: Optional[Any] = None,
+    ):
+        super().__init__()
         self.base_url = base_url
         self.controller_id = controller_id
         self.client = httpx.AsyncClient(base_url=self.base_url, timeout=5.0)
+        # Bind the native UHPPOTE UDP client instance to self.uhppote_client
+        self.uhppote_client = uhppote_client or create_uhppote_client(config)
 
     async def grant_access(self, door_id: int) -> bool:
         """Unlocks a door via UHPPOTE REST sidecar."""
@@ -19,7 +48,7 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
         return response.status_code == 200
 
     async def sync_card(self, card: DoorAccessCard) -> bool:
-        """Upserts a card record in hardware via sidecar."""
+        """Upserts a card record in hardware via REST sidecar."""
         endpoint = f"/uhppote/device/{self.controller_id}/card/{card.card_number}"
         payload = {
             "card": {
@@ -35,38 +64,42 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
         return response.status_code == 200
 
     async def revoke_card(self, card_number: int) -> bool:
-        """Deletes a card from hardware."""
+        """Deletes a card credential from hardware via REST sidecar."""
         endpoint = f"/uhppote/device/{self.controller_id}/card/{card_number}"
         response = await self.client.delete(endpoint)
         return response.status_code == 200
 
-    async def sync_time_profile_from_json(self, controller: int, json_data: dict | str):
-            """Parses TimeProfile JSON and configures profile ID (2..254) on controller."""
-            data = json.loads(json_data) if isinstance(json_data, str) else json_data
-            weekdays = data.get("weekdays", {})
-    
-            return u.set_time_profile(
-                controller=controller,
-                profile_id=data["profile_id"],
-                start_date=date.fromisoformat(data["start_date"]),
-                end_date=date.fromisoformat(data["end_date"]),
-                monday=weekdays.get("monday", False),
-                tuesday=weekdays.get("tuesday", False),
-                wednesday=weekdays.get("wednesday", False),
-                thursday=weekdays.get("thursday", False),
-                friday=weekdays.get("friday", False),
-                saturday=weekdays.get("saturday", False),
-                sunday=weekdays.get("sunday", False),
-                segment_1_start=time.fromisoformat(data["segment_1"]["start"]),
-                segment_1_end=time.fromisoformat(data["segment_1"]["end"]),
-                segment_2_start=time.fromisoformat(data["segment_2"]["start"]),
-                segment_2_end=time.fromisoformat(data["segment_2"]["end"]),
-                segment_3_start=time.fromisoformat(data["segment_3"]["start"]),
-                segment_3_end=time.fromisoformat(data["segment_3"]["end"]),
-                linked_profile_id=data.get("linked_profile_id", 0)
-            )
-    
-    async def sync_door_firstcard_from_json(self, controller: int, json_data: dict | str):
+    async def sync_time_profile_from_json(
+        self, controller: int, json_data: Union[dict, str]
+    ) -> bool:
+        """Parses TimeProfile JSON and configures profile ID (2..254) on controller."""
+        data = json.loads(json_data) if isinstance(json_data, str) else json_data
+        weekdays = data.get("weekdays", {})
+
+        return self.uhppote_client.set_time_profile(
+            controller=controller,
+            profile_id=data["profile_id"],
+            start_date=date.fromisoformat(data["start_date"]),
+            end_date=date.fromisoformat(data["end_date"]),
+            monday=weekdays.get("monday", False),
+            tuesday=weekdays.get("tuesday", False),
+            wednesday=weekdays.get("wednesday", False),
+            thursday=weekdays.get("thursday", False),
+            friday=weekdays.get("friday", False),
+            saturday=weekdays.get("saturday", False),
+            sunday=weekdays.get("sunday", False),
+            segment_1_start=time.fromisoformat(data["segment_1"]["start"]),
+            segment_1_end=time.fromisoformat(data["segment_1"]["end"]),
+            segment_2_start=time.fromisoformat(data["segment_2"]["start"]),
+            segment_2_end=time.fromisoformat(data["segment_2"]["end"]),
+            segment_3_start=time.fromisoformat(data["segment_3"]["start"]),
+            segment_3_end=time.fromisoformat(data["segment_3"]["end"]),
+            linked_profile_id=data.get("linked_profile_id", 0),
+        )
+
+    async def sync_door_firstcard_from_json(
+        self, controller: int, json_data: Union[dict, str]
+    ) -> bool:
         """Parses Door FirstCard JSON, updates configuration, and refreshes tasklist."""
         data = json.loads(json_data) if isinstance(json_data, str) else json_data
         door_id = data["door_id"]
@@ -79,35 +112,38 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
             weekdays=Weekdays(**data.get("weekdays", {}))
         )
 
-        # 1. Update door FirstCard schedule
-        status = u.set_firstcard(controller, door_id, firstcard_config)
-
-        # 2. Reload controller tasklist to activate changes
-        u.refresh_tasklist(controller)
+        status = self.uhppote_client.set_firstcard(
+            controller, door_id, firstcard_config
+        )
+        self.uhppote_client.refresh_tasklist(controller)
         return status
 
-    async def verify_door_firstcard_state(self, controller: int, json_data: dict | str) -> bool:
-        """Best-effort read-back verification for door-firstcard configuration.
-
-        The UHPPOTE library exposes door control state but not a dedicated first-card schedule getter,
-        so we validate that the controller remains reachable and the target door is present before
-        we treat the change as accepted.
+    async def verify_door_firstcard_state(
+        self, controller: int, json_data: Union[dict, str]
+    ) -> bool:
+        """
+        Best-effort read-back verification for door-firstcard configuration.
+        Validates reachable controller status and target door response.
         """
         data = json.loads(json_data) if isinstance(json_data, str) else json_data
         door_id = int(data.get("door_id", 0))
         if door_id <= 0:
             return False
 
-        live = u.get_door_control(controller, door_id)
+        live = self.uhppote_client.get_door_control(controller, door_id)
         return live is not None and hasattr(live, "button")
 
-    async def sync_card_from_json(self, controller: int, json_data: dict | str):
+    async def sync_card_from_json(
+        self, controller: int, json_data: Union[dict, str]
+    ) -> bool:
         """Parses Card JSON and provisions card access rules and FirstCard flags."""
         data = json.loads(json_data) if isinstance(json_data, str) else json_data
         doors = data.get("doors", {})
-        firstcard_dict = {int(k): bool(v) for k, v in data.get("firstcard", {}).items()}
+        firstcard_dict = {
+            int(k): bool(v) for k, v in data.get("firstcard", {}).items()
+        }
 
-        return u.put_card(
+        return self.uhppote_client.put_card(
             controller=controller,
             card_number=data["card_number"],
             start_date=date.fromisoformat(data["start_date"]),
@@ -120,11 +156,13 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
             firstcard=firstcard_dict    # Maps door IDs to bool FirstCard trigger privileges
         )
 
-    async def verify_card_state(self, controller: int, json_data: dict | str) -> bool:
+    async def verify_card_state(
+        self, controller: int, json_data: Union[dict, str]
+    ) -> bool:
         """Reads the live UHPPOTE card and compares it to the desired DB payload."""
         data = json.loads(json_data) if isinstance(json_data, str) else json_data
         card_number = int(data["card_number"])
-        live = u.get_card(controller, card_number)
+        live = self.uhppote_client.get_card(controller, card_number)
         if live is None:
             return False
 
@@ -143,7 +181,12 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
         if current_permissions != expected_permissions:
             return False
 
-        expected_firstcard = {1: bool(data.get("firstcard", {}).get("1", False)), 2: bool(data.get("firstcard", {}).get("2", False)), 3: bool(data.get("firstcard", {}).get("3", False)), 4: bool(data.get("firstcard", {}).get("4", False))}
+        expected_firstcard = {
+            1: bool(data.get("firstcard", {}).get("1", False)),
+            2: bool(data.get("firstcard", {}).get("2", False)),
+            3: bool(data.get("firstcard", {}).get("3", False)),
+            4: bool(data.get("firstcard", {}).get("4", False)),
+        }
         if getattr(live, "firstcard", {}) != expected_firstcard:
             return False
 
@@ -156,11 +199,13 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
 
         return True
 
-    async def verify_time_profile_state(self, controller: int, json_data: dict | str) -> bool:
+    async def verify_time_profile_state(
+        self, controller: int, json_data: Union[dict, str]
+    ) -> bool:
         """Reads the live UHPPOTE time profile and compares it to the desired DB payload."""
         data = json.loads(json_data) if isinstance(json_data, str) else json_data
         profile_id = int(data["profile_id"])
-        live = u.get_time_profile(controller, profile_id)
+        live = self.uhppote_client.get_time_profile(controller, profile_id)
         if live is None:
             return False
 
@@ -199,7 +244,9 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
             if current_start != expected_start or current_end != expected_end:
                 return False
 
-        if int(data.get("linked_profile_id", 0)) != int(getattr(live, "linked_profile_id", 0)):
+        if int(data.get("linked_profile_id", 0)) != int(
+            getattr(live, "linked_profile_id", 0)
+        ):
             return False
 
         return True
