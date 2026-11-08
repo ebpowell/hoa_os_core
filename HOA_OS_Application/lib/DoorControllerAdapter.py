@@ -11,7 +11,7 @@ from datetime import date, time
 from typing import Optional, Union, Dict, Any
 
 import httpx
-from uhppoted.uhppote import FirstCard, Weekdays, DoorMode
+from uhppoted.structs import FirstCard, Weekdays, DoorMode
 from HOA_OS_Application.lib.base import (
     BaseDoorControllerProvider,
     DoorAccessCard,

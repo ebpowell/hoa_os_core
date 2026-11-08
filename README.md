@@ -264,10 +264,9 @@ Run the cloud stack at the central site:
 docker compose -f docker-compose.cloud.yaml up -d --build
 ```
 
-Run the edge stack on the onsite device. Set `DATABASE_URL` in the shell or a Compose `.env` file to a PostgreSQL endpoint reachable over the site-to-cloud network (preferably a VPN). Set `EDGE_API_BIND` to the onsite VPN interface address and `EDGE_UNLOCK_TOKEN` to a strong shared secret also configured for the cloud stack:
+Run the edge stack on the onsite device. Set `settings.postgres_connect_string` in `config/edge.yaml` to the PostgreSQL connection reachable over the site-to-cloud network (preferably a VPN). Set `EDGE_API_BIND` to the onsite VPN interface address and `EDGE_UNLOCK_TOKEN` to a strong shared secret also configured for the cloud stack:
 
 ```bash
-DATABASE_URL='postgresql://wentworth_user:password@db.example.net:5432/wntworth_db' \\
     docker compose -f docker-compose.edge.yaml up -d --build
 ```
 
@@ -275,7 +274,7 @@ The edge compose file runs `hoa-os-edge` with the Python `uhppoted` bindings ins
 
 The cloud compose file contains only `hoa-os-web` and PostgreSQL. PostgreSQL binds to loopback by default. To allow edge access, set `POSTGRES_BIND_ADDRESS` to the cloud host's private/VPN interface address and allow port 5432 only over the protected site-to-cloud network; do not expose it directly to the public internet.
 
-Each compose file uses a separate configuration file: `config/edge.yaml` and `config/webapp.yaml`. `DATABASE_URL` overrides the YAML database string in the container environment. Configure `EDGE_UNLOCK_URL` on the cloud stack as `http://<edge-vpn-address>:5001`; configure the same `EDGE_UNLOCK_TOKEN` on both stacks.
+Each compose file uses a separate configuration file: `config/edge.yaml` and `config/webapp.yaml`. The edge stack reads its database connection from `config/edge.yaml`; the cloud stack supplies its database connection to the web application through `DATABASE_URL`. Configure `EDGE_UNLOCK_URL` on the cloud stack as `http://<edge-vpn-address>:5001`; configure the same `EDGE_UNLOCK_TOKEN` on both stacks.
 
 ### Edge + cloud deployment topology
 
