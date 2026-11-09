@@ -2,17 +2,19 @@
 FROM --platform=$BUILDPLATFORM golang:alpine AS go-builder
 ARG TARGETOS
 ARG TARGETARCH
-ARG UHPPOTED_REST_VERSION=latest
+# Set to a tag (e.g. v0.8.9) to pin; empty = default branch
+ARG UHPPOTED_REST_VERSION=
+RUN apk add --no-cache git
 WORKDIR /build
-# No Go sources live in this repo; fetch and cross-compile uhppoted-rest from upstream.
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go install -ldflags="-w -s" github.com/uhppoted/uhppoted-rest/cmd/uhppoted-rest@${UHPPOTED_REST_VERSION} \
+# No Go sources live in this repo; clone and cross-compile uhppoted-rest from upstream.
+# (Cloning + go build respects upstream replace directives, unlike `go install @version`.)
+RUN git clone --depth 1 ${UHPPOTED_REST_VERSION:+--branch ${UHPPOTED_REST_VERSION}} \
+        https://codeberg.org/uhppoted/uhppoted-rest.git src \
+    && cd src \
+    && go mod download \
     && mkdir -p /build/bin \
-    && if [ -f /go/bin/${TARGETOS}_${TARGETARCH}/uhppoted-rest ]; then \
-         cp /go/bin/${TARGETOS}_${TARGETARCH}/uhppoted-rest /build/bin/; \
-       else \
-         cp /go/bin/uhppoted-rest /build/bin/; \
-       fi
+    && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+       go build -v -ldflags="-w -s" -o /build/bin/uhppoted-rest ./cmd/uhppoted-rest
 
 # Stage 2: Final Edge Python Runtime Environment
 FROM python:3.12-slim
