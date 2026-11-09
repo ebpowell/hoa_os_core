@@ -1,41 +1,49 @@
-# Stage 1: Build Go components natively on builder platform (fast, no QEMU emulation) 
-FROM --platform=$BUILDPLATFORM golang:1.22-alpine AS go-builder 
-ARG TARGETOS 
-ARG TARGETARCH 
-WORKDIR /build 
-# Optional: If compiling uhppoted-rest or custom Go tools directly from source 
-COPY go.mod go.sum ./ 
-RUN go download 
-COPY . . 
-RUN CGO\_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    go build -ldflags="-w -s" -o /build/bin/uhppoted-rest ./cmd/uhppoted-rest 
-# Stage 2: Final Edge Python Runtime Environment 
-FROM python:3.12-slim 
+# Stage 1: Build uhppoted-rest natively on builder platform (fast, no QEMU emulation)
+FROM --platform=$BUILDPLATFORM golang:alpine AS go-builder
+ARG TARGETOS
+ARG TARGETARCH
+ARG UHPPOTED_REST_VERSION=latest
+WORKDIR /build
+# No Go sources live in this repo; fetch and cross-compile uhppoted-rest from upstream.
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go install -ldflags="-w -s" github.com/uhppoted/uhppoted-rest/cmd/uhppoted-rest@${UHPPOTED_REST_VERSION} \
+    && mkdir -p /build/bin \
+    && if [ -f /go/bin/${TARGETOS}_${TARGETARCH}/uhppoted-rest ]; then \
+         cp /go/bin/${TARGETOS}_${TARGETARCH}/uhppoted-rest /build/bin/; \
+       else \
+         cp /go/bin/uhppoted-rest /build/bin/; \
+       fi
+
+# Stage 2: Final Edge Python Runtime Environment
+FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    APP_ROLE=edge 
-WORKDIR /app 
-# Install system dependencies 
+    APP_ROLE=edge
+WORKDIR /app
+
+# Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
-    ca-certificates \ 
-    tzdata \ 
-    && rm -rf /var/lib/apt/lists/\* 
+    ca-certificates \
+    tzdata \
+    && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements and install Python packages 
-COPY requirements.txt /app/requirements.txt 
-RUN pip install --no-cache-dir -r /app/requirements.txt 
-# Copy application codebase 
-COPY HOA_OS_Application /app/HOA_OS_Application 
-COPY DocumentProcessing /app/DocumentProcessing 
-COPY GCal_Integration /app/GCal_Integration 
-COPY PaymentProcessing /app/PaymentProcessing 
-COPY setup.py /app/setup.py 
+# Copy requirements and install Python packages
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
 
-# Install application package in editable/production mode 
-RUN pip install --no-cache-dir . 
-RUN mkdir -p /app/config /app/log 
+# Copy application codebase
+COPY HOA_OS_Application /app/HOA_OS_Application
+COPY DocumentProcessing /app/DocumentProcessing
+COPY GCal_Integration /app/GCal_Integration
+COPY PaymentProcessing /app/PaymentProcessing
+COPY setup.py /app/setup.py
 
-# Copy pre-compiled Go binaries from builder stage (if applicable) # 
-COPY --from=go-builder /build/bin/uhppoted-rest /usr/local/bin/uhppoted-rest 
+# Install application package
+RUN pip install --no-cache-dir .
+RUN mkdir -p /app/config /app/log
+
+# Copy cross-compiled Go binary from builder stage
+COPY --from=go-builder /build/bin/uhppoted-rest /usr/local/bin/uhppoted-rest
+
 CMD ["python", "-m", "HOA_OS_Application.watcher"]
