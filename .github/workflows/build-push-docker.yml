@@ -1,5 +1,6 @@
 name: Build and Push Docker Images
 
+
 on:
   push:
     branches:
@@ -10,11 +11,13 @@ on:
     branches:
       - main
 
+
 env:
   REGISTRY: ghcr.io
   HOA_OS_IMAGE: ${{ github.repository }}/hoa-os-app
   HOA_OS_EDGE_IMAGE: ${{ github.repository }}/hoa-os-edge
   POSTGRES_IMAGE: ${{ github.repository }}/postgres
+
 
 jobs:
   build-and-push:
@@ -22,6 +25,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+
 
     strategy:
       matrix:
@@ -39,12 +43,32 @@ jobs:
             image_name: postgres
             context: .
 
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+
+      # Install native Go toolchain on runner host for fast cross-compilation
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+
+
+      # Optional: Pre-compile Go binaries natively for arm64 & amd64 on host runner
+      - name: Pre-compile Go Binaries (Host Native Cross-Compilation)
+        run: |
+          mkdir -p bin/linux_amd64 bin/linux_arm64
+          # Example native cross-compile if Go source modules are present:
+          # CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/linux_amd64/uhppoted-rest ./cmd/uhppoted-rest || true
+          # CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o bin/linux_arm64/uhppoted-rest ./cmd/uhppoted-rest || true
+
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+
 
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
@@ -53,6 +77,7 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
 
       - name: Extract metadata - ${{ matrix.name }}
         id: meta
@@ -66,6 +91,7 @@ jobs:
             type=sha,prefix=sha-{{short_sha}} 
             type=raw,value=latest,enable={{is_default_branch}}
 
+
       - name: Build and push Docker image - ${{ matrix.name }}
         uses: docker/build-push-action@v5
         with:
@@ -78,11 +104,11 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+
   post-build-info:
     runs-on: ubuntu-latest
     needs: build-and-push
     if: github.event_name != 'pull_request'
-    
     steps:
       - name: Print image locations
         run: |
@@ -90,6 +116,9 @@ jobs:
           echo ""
           echo "HOA OS Application:"
           echo "  ghcr.io/${{ github.repository }}/hoa-os-app:latest"
+          echo "  Platforms: linux/amd64, linux/arm64"
+          echo "Edge Application:"
+          echo "  ghcr.io/${{ github.repository }}/hoa-os-edge:latest"
           echo "  Platforms: linux/amd64, linux/arm64"
           echo "Postgres:"
           echo "  ghcr.io/${{ github.repository }}/postgres:latest"
