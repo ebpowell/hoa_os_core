@@ -1,13 +1,11 @@
-# Stage 1: Build uhppoted-rest natively on builder platform (fast, no QEMU emulation)
+# Stage 1: Build uhppoted-rest natively on builder platform (fast, multi-arch)
 FROM --platform=$BUILDPLATFORM golang:alpine AS go-builder
 ARG TARGETOS
 ARG TARGETARCH
-# Set to a tag (e.g. v0.8.9) to pin; empty = default branch
+# Set to a tag (e.g. v0.9.1) to pin; empty = default branch
 ARG UHPPOTED_REST_VERSION=
 RUN apk add --no-cache git
 WORKDIR /build
-# No Go sources live in this repo; clone and cross-compile uhppoted-rest from upstream.
-# (Cloning + go build respects upstream replace directives, unlike `go install @version`.)
 RUN git clone --depth 1 ${UHPPOTED_REST_VERSION:+--branch ${UHPPOTED_REST_VERSION}} \
         https://codeberg.org/uhppoted/uhppoted-rest.git src \
     && cd src \
@@ -15,37 +13,30 @@ RUN git clone --depth 1 ${UHPPOTED_REST_VERSION:+--branch ${UHPPOTED_REST_VERSIO
     && mkdir -p /build/bin \
     && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
        go build -v -ldflags="-w -s" -o /build/bin/uhppoted-rest ./cmd/uhppoted-rest
-
 # Stage 2: Final Edge Python Runtime Environment
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     APP_ROLE=edge
 WORKDIR /app
-
 # Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     ca-certificates \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
-
 # Copy requirements and install Python packages
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
-
 # Copy application codebase
 COPY HOA_OS_Application /app/HOA_OS_Application
 COPY DocumentProcessing /app/DocumentProcessing
 COPY GCal_Integration /app/GCal_Integration
 COPY PaymentProcessing /app/PaymentProcessing
 COPY setup.py /app/setup.py
-
 # Install application package
 RUN pip install --no-cache-dir .
 RUN mkdir -p /app/config /app/log
-
 # Copy cross-compiled Go binary from builder stage
 COPY --from=go-builder /build/bin/uhppoted-rest /usr/local/bin/uhppoted-rest
-
 CMD ["python", "-m", "HOA_OS_Application.watcher"]
