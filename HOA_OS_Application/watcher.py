@@ -133,9 +133,9 @@ class Watcher:
     def get_controllers_from_db(self) -> List[int]:
         cur = self.db_con.cursor()
         try:
-            cur.execute("SELECT controller_id FROM door_controller.controllers")
+            cur.execute("SELECT DISTINCT controller FROM door_controller.door WHERE controller IS NOT NULL")
             rows = cur.fetchall()
-            return [row[0] for row in rows]
+            return [int(row[0]) for row in rows]
         except Exception as e:
             log_error(f"Error fetching controllers from database: {e}")
             return []
@@ -146,13 +146,13 @@ class Watcher:
         cur = self.db_con.cursor()
         try:
             cur.execute(
-                sql.SQL("SELECT serial_number " \
-                "FROM door_controller.controllers WHERE controller_id = %s"),
+                sql.SQL("SELECT DISTINCT controller " \
+                "FROM door_controller.door WHERE controller = %s"),
                 (controller_id,)
             )
             row = cur.fetchone()
             if row:
-                return row[0]
+                return str(row[0])
             else:
                 log_warning(f"No serial number found for controller {controller_id}")
                 return None

@@ -1,6 +1,38 @@
 -- Weekdays function
 CREATE SCHEMA IF NOT EXISTS uhppoted;
 
+-- uhppoted.newtable_rowid_seq definition
+
+-- DROP SEQUENCE uhppoted.newtable_rowid_seq;
+
+CREATE SEQUENCE uhppoted.newtable_rowid_seq
+	INCREMENT BY 1
+	MINVALUE 1
+	MAXVALUE 2147483647
+	START 1
+	CACHE 1
+	NO CYCLE;
+
+\-- Table storing per-event type FirstCard trigger flags 
+CREATE TABLE IF NOT EXISTS uhppoted.firstcard ( 
+	identifier TEXT NOT NULL, 
+	controller_id INT NOT NULL, 
+	door_1 BOOLEAN NOT NULL DEFAULT FALSE, 
+	door_2 BOOLEAN NOT NULL DEFAULT FALSE, 
+	door_3 BOOLEAN NOT NULL DEFAULT FALSE, 
+	door_4 BOOLEAN NOT NULL DEFAULT FALSE, 
+	PRIMARY KEY (identifier, controller_id) );
+
+CREATE TABLE uhppoted.uhppoted_updates (
+	rowid int4 DEFAULT nextval('uhppoted.newtable_rowid_seq'::regclass) NOT NULL,
+	record_date date NOT NULL,
+	table_change varchar NOT NULL,
+	synched bool NOT NULL,
+	controller_id cidr NOT NULL,
+	src_rowid int4 NOT NULL,
+	CONSTRAINT newtable_pk PRIMARY KEY (rowid)
+);
+
 -- Used to generate a event specific list of weekdays with 1st card permissions
 CREATE OR REPLACE FUNCTION uhppoted.f_get_weekdays_json(p_date DATE)
 RETURNS JSONB AS $$ 
@@ -461,15 +493,7 @@ Fields:
 
 
 -- First-card permissions
-\-- Table storing per-event type FirstCard trigger flags 
-CREATE TABLE IF NOT EXISTS uhppoted.firstcard ( 
-	identifier TEXT NOT NULL, 
-	controller_id INT NOT NULL, 
-	door_1 BOOLEAN NOT NULL DEFAULT FALSE, 
-	door_2 BOOLEAN NOT NULL DEFAULT FALSE, 
-	door_3 BOOLEAN NOT NULL DEFAULT FALSE, 
-	door_4 BOOLEAN NOT NULL DEFAULT FALSE, 
-	PRIMARY KEY (identifier, controller_id) );
+
 
 -- Card-level FirstCard permissions view 
 CREATE OR REPLACE VIEW uhppoted.v_firstcard AS 
