@@ -15,24 +15,48 @@ def unlock_door(controller_id: int, door_no: int) -> bool:
 
 
 class Watcher:
-    def __init__(self, poll_interval: int = 1200):
+    def __init__(self, poll_interval: int = 3600):
         self.u = UhppoteRestProvider()
         # self.CONTROLLER_ID = controller_id
         self.poll_interval = poll_interval
         self.last_sync_time: Optional[datetime] = None
+        self.connect_string = None
+        self.db_con = None
+        self._init_db()
+
+    def _init_db(self):
         config = load_config()
-        connect_string = config.get("settings", {}).get("postgres_connect_string")
-        if not connect_string:
+        self.connect_string = config.get("settings", {}).get("postgres_connect_string")
+        if not self.connect_string:
             raise ValueError("settings.postgres_connect_string not found in configuration.")
-        self.db_con = connect(connect_string)
-        # Get the contollers from the database
+        self.db_con = connect(self.connect_string)
         self.controllers = self.get_controllers_from_db()
 
+    def ensure_connection(self):
+        """Re-establish database connection if closed or broken."""
+        try:
+            if self.db_con is None or self.db_con.closed:
+                self.db_con = connect(self.connect_string)
+            else:
+                with self.db_con.cursor() as cur:
+                    cur.execute("SELECT 1")
+        except Exception:
+            log_warning("Database connection dropped; reconnecting...")
+            try:
+                if self.db_con and not self.db_con.closed:
+                    self.db_con.close()
+            except Exception:
+                pass
+            self.db_con = connect(self.connect_string)
+
     def __del__(self):
-        if hasattr(self, 'db_con') and self.db_con:
+        if hasattr(self, 'db_con') and self.db_con and not self.db_con.closed:
             self.db_con.close()
 
     async def sync_controllers(self):
+        self.ensure_connection()
+        # Refresh controller list on each cycle in case topology changed
+        self.controllers = self.get_controllers_from_db()
         for controller_id in self.controllers:
             log_info(f"Synchronizing controller {controller_id}")
             try:
@@ -165,11 +189,26 @@ class Watcher:
 
 
 if __name__ == "__main__":
+    import os
+
     async def run_watcher():
-        watcher = Watcher()
+        # Default to 3600s (1 hour), allow override via WATCHER_POLL_INTERVAL env var
+        poll_interval = int(os.getenv("WATCHER_POLL_INTERVAL", "3600"))
+        log_info(f"Starting HOA_OS Watcher service with {poll_interval}s ({poll_interval / 3600:.2f}h) interval.")
+        watcher = Watcher(poll_interval=poll_interval)
         try:
-            await watcher.sync_controllers()
+            while True:
+                try:
+                    await watcher.sync_controllers()
+                except Exception as e:
+                    log_error(f"Unexpected error during controller sync cycle: {e}")
+
+                log_info(f"Sync cycle complete. Sleeping for {watcher.poll_interval}s until next cycle.")
+                await asyncio.sleep(watcher.poll_interval)
         finally:
             await watcher.u.client.aclose()
 
-    asyncio.run(run_watcher())
+    try:
+        asyncio.run(run_watcher())
+    except (KeyboardInterrupt, SystemExit):
+        log_info("Watcher service stopped by signal.")
