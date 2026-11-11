@@ -660,3 +660,6 @@ SELECT uhppoted.v_view_to_json_filtered(
     'controller_id'::text,
     1
 );
+
+
+SELECT DISTINCT table_change FROM uhppoted.uhppoted_updates WHERE controller_id = 1 and synched = FALSE
