@@ -69,7 +69,7 @@ class Watcher:
         cur = self.db_con.cursor()
         try:
             cur.execute(
-                sql.SQL("SELECT DISTINCT table_change FROM uhppoted.v_synch_changes WHERE controller_id = %s"),
+                sql.SQL("SELECT DISTINCT table_change FROM uhppoted.uhppoted_updates WHERE controller_id = %s"),
                 (controller_id,),
             )
             rows = cur.fetchall()
@@ -170,8 +170,8 @@ class Watcher:
         cur = self.db_con.cursor()
         try:
             cur.execute(
-                sql.SQL("SELECT DISTINCT controller " \
-                "FROM door_controller.door WHERE controller = %s"),
+                sql.SQL("SELECT DISTINCT serial_number " \
+                "FROM door_controller.door WHERE controller_id = %s"),
                 (controller_id,)
             )
             row = cur.fetchone()
