@@ -69,13 +69,14 @@ class Watcher:
         cur = self.db_con.cursor()
         try:
             cur.execute(
-                sql.SQL("SELECT DISTINCT table_change FROM uhppoted.uhppoted_updates WHERE controller_id = %s"),
+                sql.SQL("SELECT DISTINCT table_change FROM uhppoted.uhppoted_updates WHERE controller_id = %s"
+                "and synched = FALSE"),
                 (controller_id,),
             )
             rows = cur.fetchall()
             for row in rows:
                 table_change = row[0]
-                if table_change in {"card", "static_time_profile", "event_time_profile"}:
+                if table_change in {"card", "static_time_profile", "event_time_profile", "door_firstcard"}:
                     if table_change == "card":
                         view_name = "uhppoted.v_card_consolidated"
                     elif table_change == "static_time_profile":
