@@ -170,7 +170,7 @@ class Watcher:
     def get_controllers_from_db(self) -> List[int]:
         cur = self.db_con.cursor()
         try:
-            cur.execute("SELECT DISTINCT controller_serial_no FROM door_controller.controller WHERE controller_serial_no IS NOT NULL")
+            cur.execute("SELECT DISTINCT serial_number FROM door_controller.controller WHERE serial_number IS NOT NULL")
             rows = cur.fetchall()
             return [int(row[0]) for row in rows]
         except Exception as e:
