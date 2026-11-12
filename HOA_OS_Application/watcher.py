@@ -88,14 +88,25 @@ class Watcher:
                 else:
                     log_warning(f"Unknown table_change type: {table_change}")
                     continue
-
-                cur.execute(
-                    sql.SQL(
-                        "SELECT uhppoted.v_view_to_json_filtered(%s::regclass, %s, %s)"
-                    ),
-                    (view_name, "controller_id", controller_id),
-                )
-                payloads = cur.fetchone()[0]
+                try:
+                    cur.execute(
+                        sql.SQL(
+                            "SELECT uhppoted.v_view_to_json_filtered(%s::regclass, %s, %s)"
+                        ),
+                        (view_name, "controller_id", controller_id),
+                    )
+                    payloads = cur.fetchone()[0]
+                except Exception as e:
+                    log_error(f"Error executing view {view_name} for controller {controller_id}: {e}")
+                    raise e
+                
+                # cur.execute(
+                #     sql.SQL(
+                #         "SELECT uhppoted.v_view_to_json_filtered(%s::regclass, %s, %s)"
+                #     ),
+                #     (view_name, "controller_id", controller_id),
+                # )
+                # payloads = cur.fetchone()[0]
                 if isinstance(payloads, str):
                     payloads = json.loads(payloads)
                     log_info(f"Fetched {len(payloads)} payloads for controller {controller_id} / table_change {table_change}")

@@ -662,4 +662,7 @@ SELECT uhppoted.v_view_to_json_filtered(
 );
 
 
-SELECT DISTINCT table_change FROM uhppoted.uhppoted_updates WHERE controller_id = 1 and synched = FALSE
+SELECT DISTINCT table_change FROM uhppoted.uhppoted_updates WHERE controller_id = 1 and synched = false
+
+
+select uhppoted.v_view_to_json_filtered('uhppoted.v_card_consolidated'::regclass,'controller_id',2);
