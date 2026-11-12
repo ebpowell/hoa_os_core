@@ -137,14 +137,7 @@ class Watcher:
                         raise RuntimeError(
                             f"Controller {controller_id} did not match expected state after {table_change} update"
                         )
-                    self.update_synch_record(controller_id, table_change)
-                # elif table_change == "door_firstcard":
-                #     log_warning(
-                #         "Door FirstCard update remains pending: no SQL schedule view is defined for controller %s.",
-                #         controller_id,
-                #     )
-                else:
-                    log_warning(f"Unknown table_change type: {table_change} for controller {controller_id}")
+                self.update_synch_record(controller_id, table_change)
         except Exception as e:
             log_error(f"Error fetching changes since last sync for controller {controller_id}: {e}")
             raise
