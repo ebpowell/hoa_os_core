@@ -14,26 +14,28 @@ CREATE SEQUENCE uhppoted.newtable_rowid_seq
 	NO CYCLE;
 
 \-- Table storing per-event type FirstCard trigger flags 
+drop table if exists uhppoted.firstcard;
 CREATE TABLE IF NOT EXISTS uhppoted.firstcard ( 
 	identifier TEXT NOT NULL, 
-	controller_id INT NOT NULL, 
+	controller_serial_no INT NOT NULL, 
 	door_1 BOOLEAN NOT NULL DEFAULT FALSE, 
 	door_2 BOOLEAN NOT NULL DEFAULT FALSE, 
 	door_3 BOOLEAN NOT NULL DEFAULT FALSE, 
 	door_4 BOOLEAN NOT NULL DEFAULT FALSE, 
-	PRIMARY KEY (identifier, controller_id) );
+	PRIMARY KEY (identifier, controller_serial_no) );
 
+drop table if exists uhppoted.uhppoted_updates;
 CREATE TABLE uhppoted.uhppoted_updates (
 	rowid int4 DEFAULT nextval('uhppoted.newtable_rowid_seq'::regclass) NOT NULL,
 	record_date date NOT NULL,
 	table_change varchar NOT NULL,
 	synched bool NOT NULL,
-	controller_id cidr NOT NULL,
-	src_rowid int4 NOT NULL,
+	controller_serial_no int NOT NULL,
 	CONSTRAINT newtable_pk PRIMARY KEY (rowid)
 );
 
 -- Used to generate a event specific list of weekdays with 1st card permissions
+drop function if exists uhppoted.f_get_weekdays_json(DATE);
 CREATE OR REPLACE FUNCTION uhppoted.f_get_weekdays_json(p_date DATE)
 RETURNS JSONB AS $$ 
 DECLARE 
@@ -55,12 +57,18 @@ $$ LANGUAGE plpgsql IMMUTABLE STRICT;
 
 -- Database updates 
 -- Use to inform daily su=ync which values need to be propogated to system
+drop view if exists uhppoted.v_synch_changes;
 create or replace view uhppoted.v_synch_changes as 
 select uu.table_change from uhppoted.uhppoted_updates uu
 where uu.record_date =current_date and uu.synched = false;
 
 
 /* Function to extract values bu controller_id as json objects */
+drop function if exists uhppoted.v_view_to_json_filtered(
+    regclass,
+    text,
+    anyelement
+);
 CREATE OR REPLACE FUNCTION uhppoted.v_view_to_json_filtered(
     p_view_name regclass,
     p_filter_column text,
@@ -96,11 +104,15 @@ $$;
 
 
 -- Function to retreive the timeprofile for a card based on group_id and door_id
-
+drop function if exists uhppoted.f_get_static_timeprofileid(
+    int, 
+    int, 
+    int
+);
 CREATE OR REPLACE FUNCTION uhppoted.f_get_static_timeprofileid(
     p_group_id int, 
     p_door_no int, 
-    p_controller int
+    p_controller_serial_no int
 )
 RETURNS int
 LANGUAGE sql
@@ -115,7 +127,7 @@ AS $$
             INNER JOIN door_controller.door d 
                 ON gp.door_id = d.door_id
             WHERE gp.group_id = p_group_id 
-              AND d.controller = p_controller
+              AND d.controller_serial_no = p_controller_serial_no
               AND d.door_no = p_door_no
             LIMIT 1
         ),
@@ -125,12 +137,19 @@ $$;
 
 
 -- Function to retreive the timeprofile for a card based on property_id, event details and door_id
+drop function if exists uhppoted.f_get_event_timeprofileid(
+	int,
+    date,
+    time,
+    int, 
+    int
+); 
 CREATE OR REPLACE FUNCTION uhppoted.f_get_event_timeprofileid(
 	p_property_id int,
     p_start_date date,
     p_start_time time,
     p_door_no int, 
-    p_controller int
+    p_controller_serial_no int
 )
 RETURNS int
 LANGUAGE sql
@@ -144,7 +163,7 @@ AS $$
                 ON stp.door_id = d.door_id
             WHERE stp.start_date = p_start_date
 		      AND stp.start_time = p_start_time
-              AND d.controller = p_controller
+              AND d.controller_serial_no = p_controller_serial_no
               AND d.door_no = p_door_no
 			  AND stp.property_id = p_property_id
             LIMIT 1
@@ -153,11 +172,18 @@ AS $$
     );
 $$;
 
+
+drop function if exists uhppoted.f_get_event_type(
+    date,
+    time,
+    int,
+    int
+); 
 CREATE OR REPLACE FUNCTION uhppoted.f_get_event_type(
     p_start_date date,
     p_start_time time,
     p_door_no int,
-    p_controller int
+    p_controller_serial_no int
 )
 RETURNS text
 LANGUAGE sql
@@ -170,14 +196,17 @@ AS $$
 			where chr.reservation_date = p_start_date
 			and chr.from_time = p_start_time
 			and d.door_no = p_door_no
-			and d.controller = p_controller
+			and d.controller_serial_no = p_controller_serial_no
 $$;
 
 --FirstCard Helper function
-
+drop function if exists uhppoted.f_get_firstcard_perms(
+	text,
+	int
+); 
 CREATE OR REPLACE FUNCTION uhppoted.f_get_firstcard_perms(
 	p_identifier text,
-	p_controller_id int
+	p_controller_serial_no int
 )
 RETURNS jsonb
 LANGUAGE sql
@@ -190,7 +219,7 @@ AS $$
 							'door_4', f.door_4) firstcard
 		from uhppoted.firstcard f 
 		where f.identifier = p_identifier
-		and f.controller_id = p_controller_id;
+		and f.controller_serial_no = p_controller_serial_no;
 $$;
 
 
@@ -210,7 +239,7 @@ with times as
 		gp.start_day_of_month,
 		gp.end_day_of_month, 
 		group_id, 
-		d.controller
+		d.controller_serial_no
 	from key_fobs.group_permissions gp
 	inner join door_controller.door d 
 		on d.door_id = gp.door_id
@@ -222,7 +251,7 @@ base_result as (
 		g.days weekdays,
 		jsonb_build_object('start', t.start_time, 'end', t.end_time) segment_1,
         0 as linked_profile_id,
-        t.controller AS controller_id,
+        t.controller_serial_no AS controller_serial_no,
 		t.start_time,
 		t.end_time,
 		g.group_id
@@ -232,7 +261,7 @@ base_result as (
 )
 select 
 	row_number() over (
-        partition by controller_id
+        partition by controller_serial_no
 		order by start_date, start_time, end_date, end_time
 	) +1 as profile_id,
 	group_id,
@@ -243,9 +272,9 @@ select
     jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_2,
     jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_3,
     linked_profile_id,
-    controller_id
+    controller_serial_no as controller_id
 from base_result
-    order by controller_id, profile_id;
+    order by controller_serial_no, profile_id;
 
 
 
@@ -272,7 +301,7 @@ with events as
 select 
 	distinct
 	row_number() over (
-		partition by dc.controller_id 
+		partition by dc.controller_serial_no 
 		order by tp.start_time asc, tp.end_time asc, tp.reservation_id asc
 	)+100 as profile_id,
 	tp.reservation_date as start_date, 
@@ -283,7 +312,7 @@ select
     jsonb_build_object('start', '00:00', 'end', '00:00') as segment_3,
     0 as linked_profile_id,
 	dc.ip_address,
-	dc.controller_id,
+	dc.controller_serial_no as controller_id,
 	property_id, 
 	tp.door_id,
 	tp.start_time
@@ -291,8 +320,8 @@ from events tp
 inner join door_controller.door d 
 	on d.door_id = tp.door_id
 inner join door_controller.controller dc
-	on dc.controller_id = d.controller
-order by dc.controller_id, profile_id;
+	on dc.controller_serial_no = d.controller_serial_no
+order by dc.controller_serial_no, profile_id;
 
 
 
@@ -340,7 +369,7 @@ order by dc.controller_id, profile_id;
 
 
 -- Card
-
+drop view if exists uhppoted.v_card_consolidated;
 CREATE OR REPLACE VIEW uhppoted.v_card_consolidated AS
 WITH ref_time AS (
     SELECT NOW() AT TIME ZONE 'America/New_York' AS now_ny
@@ -349,7 +378,7 @@ static_base AS (
     SELECT 
         kf.fob_id,
         p.property_id,
-        d.controller AS controller_id,
+        d.controller_serial_no AS controller_id,
         MAX(pgp.group_id) AS group_id,
         MIN(
             CASE 
@@ -389,12 +418,12 @@ static_base AS (
     INNER JOIN door_controller.door d 
         ON d.door_id = gp.door_id
     CROSS JOIN ref_time r
-    GROUP BY kf.fob_id, p.property_id, d.controller
+    GROUP BY kf.fob_id, p.property_id, d.controller_serial_no
 ),
 active_reservations AS (
     SELECT 
         chr.property_id,
-        d.controller AS controller_id,
+        d.controller_serial_no AS controller_id,
         chr.reservation_date,
         chr.from_time,
         MAX(CASE WHEN d.door_no = 1 THEN chr.event_type END) AS event_type_d1,
@@ -409,7 +438,7 @@ active_reservations AS (
       AND chr.payment_made = TRUE 
       AND chr.deposit_on_file = TRUE 
       AND chr.agreement_received = TRUE
-    GROUP BY chr.property_id, d.controller, chr.reservation_date, chr.from_time
+    GROUP BY chr.property_id, d.controller_serial_no, chr.reservation_date, chr.from_time
 )
 SELECT 
     sb.fob_id AS card_number,
@@ -495,9 +524,10 @@ Fields:
 -- First-card permissions
 
 
--- Card-level FirstCard permissions view 
+-- Card-level FirstCard permissions view
+drop view if exists uhppoted.v_firstcard;
 CREATE OR REPLACE VIEW uhppoted.v_firstcard AS 
-	SELECT controller_id, 
+	SELECT controller_serial_no as controller_id, 
 		identifier, 
 		door_1, 
 		door_2, 
@@ -505,18 +535,17 @@ CREATE OR REPLACE VIEW uhppoted.v_firstcard AS
 		door_4 
 	FROM uhppoted.firstcard;
 
-
+drop view if exists uhppoted.v_door_firstcard;
 CREATE OR REPLACE VIEW uhppoted.v_door_firstcard AS 
 WITH active_events AS 
 ( 
-	SELECT DISTINCT d.controller AS controller_id, 
+	SELECT DISTINCT d.controller_serial_no AS controller_id, 
 		d.door_no AS door_id, 
 		chr.from_time AS start_time, 
 		chr.to_time AS end_time, 
 		1 AS active_mode, -- 1: NORMALLY_OPEN (holds door open after first valid swipe) 
 		3 AS inactive_mode, -- 3: CONTROLLED (reverts to standard access control after schedule ends) 
 		uhppoted.f_get_weekdays_json(chr.reservation_date) AS weekdays,
-		d.controller
 	FROM key_fobs.clubhouse_reservations chr 
 	INNER JOIN door_controller.door d ON d.door_id = chr.door_id 
 	CROSS JOIN ( SELECT NOW() AT TIME ZONE 'America/New_York' AS now_ny ) r 

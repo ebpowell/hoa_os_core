@@ -69,7 +69,7 @@ class Watcher:
         cur = self.db_con.cursor()
         try:
             cur.execute(
-                sql.SQL("SELECT DISTINCT table_change FROM uhppoted.uhppoted_updates WHERE synched = False and controller_id = %s"),
+                sql.SQL("SELECT DISTINCT table_change FROM uhppoted.uhppoted_updates WHERE synched = False and controller_serial_no = %s"),
                 (controller_id,),
             )
             rows = cur.fetchall()
@@ -157,7 +157,7 @@ class Watcher:
         try:
             query = sql.SQL(
                 "UPDATE uhppoted.uhppoted_updates SET synched = TRUE "
-                "WHERE controller_id = %s AND table_change = %s AND synched = FALSE"
+                "WHERE controller_serial_no = %s AND table_change = %s AND synched = FALSE"
             )
             cur.execute(query, (controller_id, table_change))
             self.db_con.commit()
@@ -170,7 +170,7 @@ class Watcher:
     def get_controllers_from_db(self) -> List[int]:
         cur = self.db_con.cursor()
         try:
-            cur.execute("SELECT DISTINCT controller_id FROM door_controller.controller WHERE controller_id IS NOT NULL")
+            cur.execute("SELECT DISTINCT controller_serial_no FROM door_controller.controller WHERE controller_serial_no IS NOT NULL")
             rows = cur.fetchall()
             return [int(row[0]) for row in rows]
         except Exception as e:
