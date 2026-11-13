@@ -1,3 +1,7 @@
+-- =============================================================================
+-- SUPERSEDED: Duplicate of active init/06_gcal_sync_trigger.sql.
+-- =============================================================================
+
 -- Enable the Python extension in PostgreSQL
 CREATE EXTENSION IF NOT EXISTS plpython3u;
 

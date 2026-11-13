@@ -1,3 +1,16 @@
+"""
+DEPRECATED: This module has been deprecated and archived.
+Orphaned card handling and periodic controller reconciliation is now managed
+by HOA_OS_Application.watcher / uhppoted event workflows.
+"""
+
+import warnings
+warnings.warn(
+    "HOA_OS_Application.trim_fobs is deprecated and has been archived.",
+    DeprecationWarning,
+    stacklevel=2,
+)
+
 import argparse
 import threading
 import time

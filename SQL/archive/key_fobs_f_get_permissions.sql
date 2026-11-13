@@ -1,3 +1,7 @@
+-- =============================================================================
+-- SUPERSEDED: Duplicate of active init/05_f_get_permissions.sql.
+-- =============================================================================
+
 DROP FUNCTION IF EXISTS key_fobs.f_get_permissions(INT, CIDR);
 
 CREATE OR REPLACE FUNCTION key_fobs.f_get_permissions (

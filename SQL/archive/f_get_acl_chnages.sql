@@ -1,3 +1,8 @@
+-- =============================================================================
+-- DEPRECATED: Legacy ACL diff function used in BeSeen synchronizer.
+Superseded by uhppoted views (v_card_consolidated, v_static_timeprofile, v_event_timeprofile).
+-- =============================================================================
+
 drop function key_fobs.f_get_acl_changes;
 
 CREATE OR REPLACE FUNCTION key_fobs.f_get_acl_changes(

@@ -14,7 +14,6 @@ setup(
         'console_scripts': [
             'hoa_os_web=HOA_OS_Application.web_app.app:main',
             'sync_controller=HOA_OS_Application.update_access_v2:main',
-            'trim_fobs=HOA_OS_Application.trim_fobs:main',
             'update_access=HOA_OS_Application.update_access_v2:main',
             'deploy_triggers=HOA_OS_Application.deploy_triggers:main',
             'collect_metrics=HOA_OS_Application.collect_metrics:main'

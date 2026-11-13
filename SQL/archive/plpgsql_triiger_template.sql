@@ -1,3 +1,7 @@
+-- =============================================================================
+-- DEPRECATED: Scratch template for PL/pgSQL triggers with legacy BeSeen references.
+-- =============================================================================
+
 -- Enable the Python extension in PostgreSQL
 CREATE EXTENSION IF NOT EXISTS plpython3u;
 
