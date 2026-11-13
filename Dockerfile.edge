@@ -39,4 +39,4 @@ RUN pip install --no-cache-dir .
 RUN mkdir -p /app/config /app/log
 # Copy cross-compiled Go binary from builder stage
 COPY --from=go-builder /build/bin/uhppoted-rest /usr/local/bin/uhppoted-rest
-CMD ["python", "-m", "HOA_OS_Application.watcher"]
+CMD ["python", "-m", "HOA_OS_Application.edge_runner"]
