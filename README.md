@@ -1,8 +1,8 @@
 # HOA_OS — Homeowners Association Door Controller & Operations System
 
-HOA_OS is an HOA operations platform for access control, reservations, and resident administration. The system now runs against UHPPOTE hardware through the `uhppoted` Python integration and a PostgreSQL-backed state model, rather than relying on a BeSeen-specific controller layer.
+**HOA_OS** is an enterprise operations platform for physical access control, clubhouse reservations, resident administration, and financial workflows. The system runs natively against **UHPPOTE** door controller hardware through Python bindings, native Go-based `uhppoted-rest`, and a PostgreSQL-backed state synchronization pipeline.
 
-This README reflects the backend refactor that moved `HOA_OS` onto a UHPPOTED-driven control plane, including database-triggered synchronization, controller-side card/time-profile provisioning, and the watcher-based pipeline that pushes database changes to the hardware layer.
+The architecture employs an event-driven, database-first control plane: PostgreSQL serves as the operational system of record, while database triggers queue synchronization tasks that on-site edge processes push to physical door controllers in real time.
 
 ---
 
@@ -10,325 +10,352 @@ This README reflects the backend refactor that moved `HOA_OS` onto a UHPPOTED-dr
 
 ```mermaid
 flowchart LR
-    Managers[Managers and residents]
+    Managers[Managers & Residents]
 
-    subgraph Cloud["Cloud deployment: docker-compose.cloud.yaml"]
-        Web[hoa-os-web<br/>Flask dashboard and application]
-        WebBinding[UHPPOTED Python binding<br/>in web process]
-        DB[(PostgreSQL<br/>system of record)]
-        SQL[Views, triggers, and functions]
+    subgraph Cloud["Cloud Deployment: docker-compose.cloud.yaml"]
+        Web[hoa-os-web<br/>Flask Dashboard & Management UI]
+        DB[(PostgreSQL<br/>System of Record)]
+        SQL[Views, Triggers, & Functions]
+        GCalSync[GCal Sync Engine<br/>Two-Way Calendar Sync]
+        
         Web --> DB
         DB --- SQL
-        Web --> WebBinding
+        GCalSync <--> DB
     end
 
-    subgraph Site["Onsite deployment: docker-compose.edge.yaml"]
-        Edge[edge-sync<br/>database watcher]
-        EdgeBinding[UHPPOTED Python bindings<br/>watcher card and profile sync]
-        Trim[trim_fobs CLI<br/>on-demand reconciliation]
-        Rest[uhppoted-rest<br/>HTTP API on port 8080]
-        EdgeAPI[edge-api<br/>authenticated unlock endpoint]
-        Updates[Watchtower]
-        Edge --> EdgeBinding
-        Trim --> EdgeBinding
-        Updates -. updates .-> Edge
-        Updates -. updates .-> Rest
+    subgraph Site["Onsite Edge Deployment: docker-compose.edge.yaml"]
+        subgraph EdgeRunner["hoa-os-edge (Unified Edge Runner)"]
+            Watcher[Hourly Access Watcher<br/>Card & Time Profile Sync]
+            SwipeListener[Real-Time Swipe Listener<br/>UDP 60001 -> t_keyswipes]
+            EdgeAPI[Edge Unlock API<br/>Authenticated HTTP :5001]
+        end
+        
+        Rest[hoa-os-uhppoted-rest<br/>Go uhppoted-rest on :8080]
+        Watchtower[Watchtower<br/>Auto-updater]
+        
+        Watchtower -. updates .-> EdgeRunner
+        Watchtower -. updates .-> Rest
     end
 
-    Controllers[UHPPOTE door controllers]
-    Stripe[Stripe]
-    Calendar[Google Calendar]
-    Documents[Document processing]
+    Controllers[UHPPOTE Door Controllers]
+    Stripe[Stripe Payment Engine]
+    GoogleCal[Google Calendar API]
+    DocProc[Contract & Waiver Processing]
 
     Managers --> Web
-    Edge <-->|Protected PostgreSQL connection<br/>poll changes and read expected state| DB
-    Trim -->|read expected controller cards| DB
-    EdgeBinding -->|Local UDP| Controllers
-    Rest -->|Local controller API| Controllers
-    Web -->|Unlock request over private VPN| EdgeAPI
-    EdgeAPI --> EdgeBinding
+    Watcher <-->|Protected PostgreSQL Connection<br/>Poll uhppoted.uhppoted_updates| DB
+    SwipeListener -->|Insert Swipe Events| DB
+    Watcher -->|Native UDP / REST| Controllers
+    SwipeListener <--|Live UDP Datagrams| Controllers
+    Rest -->|Local Hardware API| Controllers
+    Web -->|Remote Unlock over Private VPN| EdgeAPI
+    EdgeAPI -->|Native UDP open_door| Controllers
     Web --> Stripe
-    Web --> Calendar
-    Web --> Documents
+    GCalSync <--> GoogleCal
+    Web --> DocProc
 ```
 
-Remote unlocks are sent from `hoa-os-web` to the authenticated `edge-api` endpoint over the private site VPN. The edge service verifies the shared bearer token and confirms the controller/door pair exists in PostgreSQL before issuing the UHPPOTED command locally.
+---
+
+## Edge + Cloud Deployment Topology
+
+`HOA_OS` is architected as a hybrid deployment that cleanly separates central administration from physical on-site hardware control:
+
+- **Cloud Site**: Runs centrally on a cloud virtual server or dedicated host. Houses the web dashboard (`hoa-os-web`), the PostgreSQL database (`postgres`), financial processing (Stripe), contract document validation, and Google Calendar synchronization.
+- **Onsite Controller Site**: Runs at each physical clubhouse or facility on an edge gateway (e.g., Raspberry Pi 4/5 ARM64 or x86 mini-PC) connected to the local controller VLAN. Runs the unified `hoa-os-edge` service and the multi-arch `uhppoted-rest` daemon.
+
+```text
+Cloud Deployment Site                                   Onsite Controller Facility
++------------------------------+       +-----------------------------------------------+
+| hoa-os-web                   |<----->| hoa-os-edge (Unified Edge Runner)             |
+| Flask Dashboard & UI         |  VPN  | - Access Watcher (Hourly sync loop)           |
++------------------------------+       | - Real-Time Swipe Listener (UDP 60001)        |
+| PostgreSQL Database          |<----->| - Edge Unlock API (Waitress HTTP :5001)       |
+| System of Record (wntworth)  |  VPN  +-----------------------------------------------+
++------------------------------+       | hoa-os-uhppoted-rest (Go daemon on :8080)     |
+                                       | Watchtower (Automatic container updater)      |
+                                       +-----------------------+-----------------------+
+                                                               |
+                                                   Local Broadcast / UDP
+                                                   (255.255.255.255:60000)
+                                                               v
+                                                +-------------------------------+
+                                                | Physical UHPPOTE Controllers  |
+                                                +-------------------------------+
+```
+
+### Network Boundaries and Security Controls
+
+1. **Private Site-to-Cloud VPN**: All communication between cloud and edge transits an encrypted private network (e.g., WireGuard or OpenVPN).
+2. **PostgreSQL Protection**: PostgreSQL is configured to bind strictly to the private VPN interface address (`POSTGRES_BIND_ADDRESS`). Port `5432` is never exposed directly to the public internet.
+3. **Authenticated Edge API**: The cloud web application initiates remote door unlocks by issuing an HTTP `POST` to the edge service (`http://<edge-vpn-ip>:5001/unlock`). Requests require a shared bearer token (`EDGE_UNLOCK_TOKEN`). The edge API verifies the token and validates that the requested controller serial number and door ID exist in the PostgreSQL database before sending hardware datagrams.
+4. **Host Networking on Edge**: The edge containers (`hoa-os-edge` and `hoa-os-uhppoted-rest`) run with Docker `network_mode: host` to allow broadcast discovery (`255.255.255.255:60000`) and capture direct UDP event packets on port `60001`.
 
 ---
 
-## What changed in the backend
+## Scheduling & Google Calendar Synchronization
 
-The backend has been substantially reworked to support the UHPPOTED model.
+Clubhouse reservations and temporary access windows are central to the operational workflow of `HOA_OS`. The system ensures that confirmed reservations automatically grant door access strictly during the reservation window.
 
-### 1. Controller abstraction moved from legacy BeSeen calls to UHPPOTE primitives
-The old controller interaction model depended on a BeSeen-specific API layer. That logic has been replaced by the UHPPOTE stack centered on:
+### 1. Google Calendar Two-Way Synchronization (`GCal_Integration`)
+- **Integration Engine**: [GCal_Integration/gcal_sync.py](file:///home/ebpowell/GIT_REPO/HOA_OS/GCal_Integration/gcal_sync.py) and [GCal_Integration/gcalendar_event.py](file:///home/ebpowell/GIT_REPO/HOA_OS/GCal_Integration/gcalendar_event.py).
+- **Authentication**: Connects to the Google Calendar API v3 using a Google Cloud Service Account JSON key (`config/service_account.json`).
+- **Configurable Sync Modes**: Configured in `config/webapp.yaml` via `gcal.sync_mode` (or `GCAL_SYNC_MODE` env var):
+  - `application`: Real-time push and poll managed directly by the web application processes.
+  - `database`: Relies on database triggers to log calendar sync requirements.
+  - `both`: Employs both application and database synchronization triggers.
+  - `disabled`: Disables Google Calendar sync for local or offline testing.
+- **Calendar Embedding**: Provides interactive full-calendar views and responsive embedded widgets in the resident portal ([HOA_OS_Application/web_app/templates/calendar.html](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/web_app/templates/calendar.html)).
 
-- `uhppoted` Python bindings
-- `uhppote.Uhppote`
-- `uhppoted.structs` data types for door modes, time profiles, and cards
-- direct controller calls such as `set_time_profile`, `set_firstcard`, `put_card`, and `refresh_tasklist`
-
-The controller adapter layer now lives in `HOA_OS_Application/lib/DoorControllerAdapter.py` and is built around `UhppoteRestProvider`.
-
-### 2. Database-driven change propagation is now a first-class backend process
-Rather than treating the controller as the source of truth, the backend now treats PostgreSQL as the operational system of record and pushes changes to the UHPPOTE controller layer when approved database records change.
-
-The watcher process in `HOA_OS_Application/watcher.py`:
-
-- polls `uhppoted.v_synch_changes`
-- extracts the relevant record types (`card`, `static_time_profile`, `event_time_profile`, `first_card`)
-- serializes the corresponding view payloads
-- calls the UHPPOTE adapter to apply the change on controller hardware
-- marks the row as synchronized in `uhppoted.uhppoted_updates`
-
-This is a significant backend change from a simple sync job into an event-driven synchronization pipeline.
-
-### 3. Access synchronization is now coordinated through the UHPPOTED data model
-The synchronization engine still updates resident permissions and ACL state, but it does so in a model that maps naturally to UHPPOTE cards, door states, and timeprofile configuration. The application now explicitly handles:
-
-- card provisioning and revocation
-- door first-card scheduling
-- time-profile synchronization
-- tasklist refresh after controller updates
-
-This is implemented in the shared controller abstraction layer, specifically `HOA_OS_Application/lib/base.py`.
-
-### 4. PostgreSQL schema and SQL patterns are now UHPPOTED-aware
-The application relies on Postgres objects under the `uhppoted` schema for synchronization metadata and change tracking. Background jobs and triggers now line up with the UHPPOTE database model rather than the older direct door controller schema.
-
-Examples include:
-
-- `uhppoted.v_synch_changes`
-- `uhppoted.v_card_consolidated`
-- `uhppoted.v_static_timeprofile`
-- `uhppoted.v_event_timeprofile`
-- `uhppoted.uhppoted_updates`
+### 2. Dynamic Access Windows & Event Time Profiles
+- **Reservation Lifecycle**:
+  1. A resident books a clubhouse reservation through the web portal.
+  2. Stripe captures the rental fee and authorizes or holds the security deposit.
+  3. Rental contracts, rules agreements, and liability waivers are processed and verified.
+  4. The reservation is inserted into `key_fobs.clubhouse_reservations`.
+- **Database Trigger Queuing**:
+  - The trigger `trg_uhppoted_updates_clubhouse_reservations` in [SQL/uhppoted_updates_triggers.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/SQL/uhppoted_updates_triggers.sql) automatically executes upon `INSERT`, `UPDATE`, or `DELETE`.
+  - Queues two sync actions into `uhppoted.uhppoted_updates`:
+    - `event_time_profile`: Configures temporary controller time profiles (slots 2–16) bounded by the reservation start and end times.
+    - `door_firstcard`: Configures first-card unlock rules allowing resident badges to unlock the facility during the reservation.
+- **Runtime Calculations**:
+  - [init/02_f_get_runtimes.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/init/02_f_get_runtimes.sql) and [init/08_f_get_group_for_runtime.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/init/08_f_get_group_for_runtime.sql) compute execution times and group access blocks.
+  - When the event concludes, the watcher deactivates or clears the event profile on the controller hardware, revoking temporal access without requiring manual intervention.
 
 ---
 
-## Core Features
+## Core System Components
 
-### 1. Key Fob & Resident Management
-- Key fob lifecycle tracking, assignment, suspension, and revocation.
-- Automated expiry and cleanup routines via `trim_fobs`.
-- Resident-to-unit and resident-to-fob ownership mapping.
+### 1. Unified Edge Runner (`HOA_OS_Application/edge_runner.py`)
+Deployed onsite via [docker-compose.edge.yaml](file:///home/ebpowell/GIT_REPO/HOA_OS/docker-compose.edge.yaml) in the `hoa-os-edge` service. Combines three services into a single supervised process:
 
-### 2. Access Control Rules Engine
-- Group-based access definitions for residents, board members, maintenance, and temporary users.
-- Door-level permission model with controller-aware synchronization.
-- Thread-safe synchronization across controller workloads and database-driven change sets.
+- **Hourly Access Watcher ([HOA_OS_Application/watcher.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/watcher.py))**:
+  - Dynamically discovers active controllers from `door_controller.door`.
+  - Re-evaluates PostgreSQL connections with resilient reconnection logic.
+  - Polls `uhppoted.v_synch_changes` for pending changes (`card`, `static_time_profile`, `event_time_profile`, `first_card`).
+  - Serializes payloads via `uhppoted.v_view_to_json_filtered()` and pushes changes to physical controllers.
+  - Calls `refresh_tasklist` on the hardware so updates take effect immediately.
+  - Poll interval is configurable via `WATCHER_POLL_INTERVAL` (defaults to 3600s / 1 hour).
+- **Real-Time Swipe Listener ([HOA_OS_Application/realtime_swipe_listener.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/realtime_swipe_listener.py))**:
+  - Binds to UDP port `60001` to capture broadcast event notifications dispatched by UHPPOTE boards.
+  - Decodes binary event packets into controller serial number, card number, door ID, granted/denied status, and timestamp.
+  - Immediately persists swipe logs into `door_controller.t_keyswipes` in PostgreSQL.
+- **Edge Unlock API ([HOA_OS_Application/edge_api.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/edge_api.py))**:
+  - Production-ready Waitress WSGI HTTP server listening on port `5001`.
+  - Accepts authenticated unlock commands from `hoa-os-web` and executes `uhppote.open_door` directly over local UDP.
 
-### 3. UHPPOTED Card & Time Profile Synchronization
-- Card updates are pushed through the UHPPOTE API layer.
-- Time-profile changes and first-card rules are applied through controller-native structures.
-- Tasklist refresh ensures the latest configuration is active on the device.
+### 2. Multi-Arch Go REST Daemon (`Dockerfile.edge` / `uhppoted-rest`)
+- Built directly from official upstream Go source code ([Codeberg `uhppoted-rest`](https://codeberg.org/uhppoted/uhppoted-rest.git)).
+- Compiled for multi-arch compatibility (`linux/amd64` and `linux/arm64` for Raspberry Pi).
+- Runs on port `8080` to provide standard REST endpoints for hardware inspection and controller configuration.
 
-### 4. Clubhouse Reservations & Payment Processing
-- Reservation calendars and access windows remain a key operational function.
-- Stripe integration handles deposits and fees(To Do).
-- Document processing validates agreements and waivers(To Do).
-- Temporal access windows continue to be created from reservation events and calendar syncs.
+### 3. Controller Hardware Inspection Utilities
+- **[HOA_OS_Application/query_controller_cards.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/query_controller_cards.py)**:
+  - Query total card count on a controller.
+  - Lookup specific card number access permissions and date ranges.
+  - Dump all active cards stored in controller non-volatile memory.
+- **[HOA_OS_Application/query_time_profiles.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/query_time_profiles.py)**:
+  - Query specific time profile slot configuration (slots 1–16).
+  - Scan and display all active, programmed time profile slots on a controller.
 
-### 5. Google Calendar Integration
-- Booking events are synchronized with Google Calendar.
-- Event-driven permission windows are translated into door access behavior.
-
-### 6. Web Dashboard & Observability
-- Flask dashboard for operations, access administration, reservations, deposits, and audit information (To Do - Integrate with UHPPOTED datamodel).
-- Metrics collection and post-sync validation monitor controller health and permission integrity(To Do - Integrate with UHPPOTED datamodel).
-
----
-
-## Backend Processes
-
-The major backend processes now reflect the UHPPOTED architecture:
-
-| Process | Role | UHPPOTED-specific behavior |
-| :--- | :--- | :--- |
-| `watcher.py` | Monitors database change sets and applies controller updates | Pulls from `uhppoted` change views and pushes card/time-profile payloads to the controller |
-| `update_access_v2.py` | Synchronizes permission state across controllers | Uses the updated access/control abstraction and database-derived expected permission sets |
-| `trim_fobs.py` | Removes expired or orphaned fobs | Executes cleanup against the broader door-access model after controller synchronization |
-| `collect_metrics.py` | Collects controller health and validation metrics | Measures the health of the controller layer and sync correctness after UHPPOTED updates |
-| `deploy_triggers.py` | Deploys DB functions and trigger logic | Configures the database-side synchronization pipeline used by the UHPPOTED change model |
-
----
-
-## Database Architecture & Init Scripts
-
-The `init/` directory contains the database-side enforcement layer for the application. These scripts are part of the system moving onto the UHPPOTED-based change and synchronization model.
-
-| File | Purpose |
-| :--- | :--- |
-| `01_init_db.sql` | Base schema for access, keyfobs, doors, logs, and operational tables. |
-| `02_f_get_runtimes.sql` | Controller timing and runtime-derived calculations. |
-| `03_fob_sync_trigger.sql` | Trigger logic for key fob changes and synchronization events. |
-| `04_observability.sql` | Metrics and health tracking tables. |
-| `05_f_get_permissions.sql` | Permission derivation and expected ACL generation. |
-| `06_gcal_sync_trigger.sql` | Reservation and calendar-driven access updates. |
-| `07_v_export_runtimes.sql` | Runtime and exported reporting views. |
-| `08_f_get_group_for_runtime.sql` | Group mapping and runtime permission lookup. |
-| `09_create_reservation_tables.sql` | Reservation ledger and deposit tables. |
+### 4. Fob Maintenance & Deprecation Notice
+- **`trim_fobs.py` Deprecation**:
+  - Legacy `trim_fobs.py` has been deprecated and moved to [HOA_OS_Application/archive/trim_fobs.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/archive/trim_fobs.py).
+  - Fob expiration and access revocations are now handled directly through database triggers on `keyfobs` and native UHPPOTE card start/end validity dates.
 
 ---
 
 ## Configuration
 
-Configuration is stored in YAML and environment variables, but the backend now expects a UHPPOTED-aware deployment model.
+Configuration is managed using role-specific YAML files located in `config/`, augmented by environment variable overrides.
 
-### Role-specific configuration files
+### Role-Specific Configuration Files
 
-The configuration directory contains separate files for each deployment role:
+- **[config/edge.yaml](file:///home/ebpowell/GIT_REPO/HOA_OS/config/edge.yaml)**: Configuration for on-site edge gateways.
+- **[config/webapp.yaml](file:///home/ebpowell/GIT_REPO/HOA_OS/config/webapp.yaml)**: Configuration for cloud web dashboard, Google Calendar, Stripe, and SSL.
 
-- `config/edge.yaml`: onsite database connection, controller addresses, and UHPPOTED bind/broadcast settings.
-- `config/webapp.yaml`: web application and related tools, including database, Google Calendar, API compatibility, and SSL settings.
+Configuration lookup priority:
+1. File explicitly pointed to by `APP_CONFIG_FILE`.
+2. Role selected by `HOA_OS_MODE` (`edge` loads `config/edge.yaml`; other values load `config/webapp.yaml`).
+3. Default path `config/config.yaml`.
 
-The same PostgreSQL connection setting is present in both files because the edge worker and web application each connect to the system-of-record database. Set it appropriately for each installation. `HOA_OS_MODE=edge` selects the edge file; other modes select the webapp file. `APP_CONFIG_FILE` can select an explicit file and takes precedence.
+### Configuration Structure
 
-### Example configuration
-
+#### Edge Configuration (`config/edge.yaml`)
 ```yaml
+app_name: HOA_OS
+environment: production
+version: 0.1.0
+
 settings:
-    postgres_connect_string: "postgresql://wentworth_user:ww_s3cret@postgres:5432/wntworth_db"
+  # Connection string to PostgreSQL over private VPN
+  postgres_connect_string: "host=192.168.51.250 dbname=wntworth_db user=wentworth_user password=ww_s3cret"
 
 uhppoted:
-    bind: "0.0.0.0"
-    broadcast: "255.255.255.255:60000"
+  bind: "0.0.0.0"
+  broadcast: "255.255.255.255:60000"
+  listen: "0.0.0.0:60001"
 ```
 
-`UHPPOTE_BIND` and `UHPPOTE_BROADCAST` environment variables override the corresponding YAML values. The Docker Compose edge service supplies these variables for the onsite controller network.
+#### Web Application Configuration (`config/webapp.yaml`)
+```yaml
+app_name: HOA_OS
+environment: production
+version: 0.1.0
 
-### Environment variables
+settings:
+  log_level: INFO
+  postgres_connect_string: "host=192.168.51.250 dbname=wntworth_db user=wentworth_user password=ww_s3cret"
+  api_server:
+    host: wentworthhoa.ddns.net
+    port: 5005
+    key: secret_api_key
 
-| Variable | Description | Typical value |
+gcal:
+  sync_mode: application  # Options: application, database, both, disabled
+  service_account_file: config/service_account.json
+  calendar_id: fe1dd15ae5db62a39bf4b930895a9d52462e94dea1062870dfdfb93678caf379@group.calendar.google.com
+  timezone: America/New_York
+
+ssl:
+  enabled: false
+  cert_file: config/certs/server.crt
+  key_file: config/certs/server.key
+```
+
+### Environment Variables
+
+| Variable | Description | Typical Value / Default |
 | :--- | :--- | :--- |
-| `APP_CONFIG_DIR` | App configuration directory | `/app/config` |
-| `APP_CONFIG_FILE` | Explicit config filename or path; overrides mode selection | `edge.yaml` |
-| `HOA_OS_MODE` | Selects edge config when `edge`; otherwise selects webapp config | `edge` or `cloud` |
-| `POSTGRES_USER` | PostgreSQL user | `wentworth_user` |
+| `APP_CONFIG_DIR` | Directory containing YAML configuration files | `/app/config` |
+| `APP_CONFIG_FILE` | Explicit path or filename to YAML config file | `edge.yaml` or `webapp.yaml` |
+| `HOA_OS_MODE` | Selects config profile: `edge` loads `edge.yaml`; others load `webapp.yaml` | `edge` or `cloud` |
+| `DATABASE_URL` | PostgreSQL URL override for the web application | `postgresql://user:pass@host:5432/db` |
+| `POSTGRES_USER` | PostgreSQL username | `wentworth_user` |
 | `POSTGRES_PASSWORD` | PostgreSQL password | `ww_s3cret` |
-| `POSTGRES_DB` | Database name | `wntworth_db` |
-| `UHPPOTE_BIND` | Local address/interface used by UHPPOTED | `0.0.0.0` |
-| `UHPPOTE_BROADCAST` | UHPPOTE UDP broadcast address and port | `255.255.255.255:60000` |
-| `TZ` | Timezone | `America/New_York` |
+| `POSTGRES_DB` | PostgreSQL database name | `wntworth_db` |
+| `POSTGRES_BIND_ADDRESS` | Interface address for PostgreSQL listener in cloud container | `192.168.51.250` (VPN IP) |
+| `EDGE_UNLOCK_URL` | Cloud web app URL pointing to edge unlock endpoint | `http://192.168.51.100:5001` |
+| `EDGE_UNLOCK_TOKEN` | Shared secret bearer token for remote door unlock requests | Strong random secret |
+| `EDGE_API_BIND` | Local interface address for the edge unlock API | `192.168.51.100` (VPN IP) |
+| `EDGE_API_PORT` | Port for the edge unlock API | `5001` |
+| `UHPPOTE_BIND` | Local interface address for UHPPOTE UDP sockets | `0.0.0.0` |
+| `UHPPOTE_BROADCAST` | Broadcast destination address and port for controller commands | `255.255.255.255:60000` |
+| `UHPPOTE_LISTEN` | UDP socket for listening to swipe datagrams | `0.0.0.0:60001` |
+| `WATCHER_POLL_INTERVAL` | Polling frequency for watcher loop in seconds | `3600` (1 hour) |
+| `GCAL_SYNC_MODE` | Google Calendar synchronization strategy | `application` |
+| `GOOGLE_SERVICE_ACCOUNT_FILE`| Path to Google Cloud service account JSON credentials | `config/service_account.json` |
+| `CALENDAR_ID` | Google Calendar identifier | `primary` or calendar email |
+| `GCAL_TIMEZONE` | Timezone for calendar synchronization | `America/New_York` |
+| `TZ` | System timezone for all containers | `America/New_York` |
 
 ---
 
-## Operational model
+## Database Architecture & SQL Files
 
-The current operational model is:
+The PostgreSQL database enforces the operational rules, auditing, and hardware synchronization payloads.
 
-1. The application stores access decisions and resident state in PostgreSQL.
-2. SQL and trigger logic detect relevant changes.
-3. The watcher process reads the UHPPOTED synchronization views.
-4. The controller adapter converts those records into UHPPOTE card/time-profile operations.
-5. The controller task list is refreshed so the new state becomes active.
-6. Metrics and validation checks confirm the controller state matches the expected DB state.
+### Initialization Scripts (`init/`)
 
-This is the main architectural shift: the controller layer is no longer treated as a bespoke BeSeen endpoint; it is now an active, database-synchronized UHPPOTE device ecosystem that HOA_OS manages through the `uhppoted` integration layer.
+| File | Purpose |
+| :--- | :--- |
+| `init/01_init_db.sql` | Primary table schema definitions (`t_keyswipes`, `t_keyfobs`, `t_doors`, etc.). |
+| `init/02_f_get_runtimes.sql` | Functions calculating controller execution times and reservation schedule windows. |
+| `init/03_fob_sync_trigger.sql` | Baseline fob synchronization triggers. |
+| `init/04_observability.sql` | Metrics, health tracking, and observability logging tables. |
+| `init/05_f_get_permissions.sql` | Stored procedures deriving expected permissions per fob and door CIDR. |
+| `init/06_gcal_sync_trigger.sql` | Triggers synchronizing calendar events with temporal door permissions. |
+| `init/07_v_export_runtimes.sql` | Deprecated view for legacy export compatibility. |
+| `init/08_f_get_group_for_runtime.sql` | Group mapping and runtime permission lookup functions. |
+| `init/09_create_reservation_tables.sql` | Clubhouse reservations, deposit ledgers, and rental fee tables. |
+
+### UHPPOTE Schema & Triggers (`SQL/`)
+
+| File | Purpose |
+| :--- | :--- |
+| [SQL/uhppoted.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/SQL/uhppoted.sql) | Core UHPPOTE integration schema: `uhppoted.uhppoted_updates`, `v_card_consolidated`, `v_static_timeprofile`, `v_event_timeprofile`, `v_door_firstcard`, and payload serializer `v_view_to_json_filtered()`. |
+| [SQL/uhppoted_updates_triggers.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/SQL/uhppoted_updates_triggers.sql) | Statement-level triggers queuing sync changes on `key_fobs.keyfobs` (`card`), `key_fobs.group_permissions` (`static_time_profile`), and `key_fobs.clubhouse_reservations` (`event_time_profile`, `door_firstcard`). |
+| `SQL/archive/` | Archived and deprecated legacy SQL files. |
 
 ---
 
-## CLI & execution commands
+## Operational Entry Points & CLI
 
-When installed via `setup.py`, the system exposes these operational entry points:
+When installed or run via Python, the following entry points are available:
 
 ```bash
-# Start the web management dashboard
+# Start Flask web management dashboard
 hoa_os_web
 
-# Run a single synchronization pass across configured controllers
-sync_controller
+# Run unified edge runner (Watcher + Real-Time Swipe Listener + Edge Unlock API)
+python3 -m HOA_OS_Application.edge_runner
 
-# Run the synchronization engine as a daemon
-sync_controller --daemon
+# Run hourly access watcher loop independently
+python3 -m HOA_OS_Application.watcher
 
-# Trigger key fob cleanup and expiration handling
-trim_fobs
+# Run real-time swipe event listener independently (UDP 60001)
+python3 -m HOA_OS_Application.realtime_swipe_listener
 
-# Deploy database triggers and functions
+# Query cards stored in controller non-volatile memory
+python3 -m HOA_OS_Application.query_controller_cards <controller_serial_no>
+python3 -m HOA_OS_Application.query_controller_cards <controller_serial_no> --card 123456
+python3 -m HOA_OS_Application.query_controller_cards <controller_serial_no> --dump
+
+# Query time profile slots programmed on a controller
+python3 -m HOA_OS_Application.query_time_profiles <controller_serial_no>
+python3 -m HOA_OS_Application.query_time_profiles <controller_serial_no> --profile 2
+
+# Push reservations from PostgreSQL to Google Calendar
+python3 -m GCal_Integration.gcalendar_event
+
+# Deploy database triggers and schema updates
 deploy_triggers
-
-# Collect controller observation and validation metrics
-collect_metrics
 ```
 
 ---
 
-## Deployment & Local Development
+## Deployment & Setup
 
-### Hybrid Docker Compose deployment
+### 1. Hybrid Cloud & Edge Deployment
 
-Run the cloud stack at the central site:
-
+#### Cloud Deployment (`docker-compose.cloud.yaml`)
+Start the central web application and database:
 ```bash
 docker compose -f docker-compose.cloud.yaml up -d --build
 ```
+- Spawns `hoa-os-web` on port `5000` and `postgres` on port `5432`.
+- PostgreSQL binds to the private VPN IP defined by `POSTGRES_BIND_ADDRESS`.
+- Configure `EDGE_UNLOCK_URL` to point across the VPN to `http://<edge-vpn-ip>:5001`.
 
-Run the edge stack on the onsite device. Set `settings.postgres_connect_string` in `config/edge.yaml` to the PostgreSQL connection reachable over the site-to-cloud network (preferably a VPN). Set `EDGE_API_BIND` to the onsite VPN interface address and `EDGE_UNLOCK_TOKEN` to a strong shared secret also configured for the cloud stack:
-
+#### Edge Deployment (`docker-compose.edge.yaml`)
+Deploy on the on-site gateway (Raspberry Pi or mini-PC on controller LAN):
 ```bash
-    docker compose -f docker-compose.edge.yaml up -d --build
+docker compose -f docker-compose.edge.yaml up -d --build
+```
+- Spawns:
+  - `hoa-os-uhppoted-rest`: Go REST daemon on port `8080` (host networking).
+  - `hoa-os-edge`: Unified Edge Runner (Watcher, Swipe Listener, Unlock API on port `5001`).
+  - `hoa-os-watchtower`: Automated image updater polling GitHub Container Registry (GHCR).
+- Set `settings.postgres_connect_string` in `config/edge.yaml` to point over the VPN to the cloud database.
+- Configure `EDGE_UNLOCK_TOKEN` with the identical secret used in the cloud stack.
+
+### 2. Local Full-Stack Development (`docker-compose.local-v2.yaml`)
+Spins up an integrated development environment with web app, database, edge runner, and REST daemon on a single machine:
+```bash
+docker compose -f docker-compose.local-v2.yaml up -d --build
 ```
 
-The edge compose file runs `hoa-os-edge` with the Python `uhppoted` bindings installed, the authenticated `edge-api` on the VPN interface (port 5001), the official `uhppoted/restd` service for REST endpoints (port 8080), and Watchtower. Controller-facing services use host networking for local UDP/broadcast access. Restrict both HTTP endpoints to trusted site devices with the host firewall or network controls; the unlock API must only be reachable over the private VPN.
-
-The cloud compose file contains only `hoa-os-web` and PostgreSQL. PostgreSQL binds to loopback by default. To allow edge access, set `POSTGRES_BIND_ADDRESS` to the cloud host's private/VPN interface address and allow port 5432 only over the protected site-to-cloud network; do not expose it directly to the public internet.
-
-Each compose file uses a separate configuration file: `config/edge.yaml` and `config/webapp.yaml`. The edge stack reads its database connection from `config/edge.yaml`; the cloud stack supplies its database connection to the web application through `DATABASE_URL`. Configure `EDGE_UNLOCK_URL` on the cloud stack as `http://<edge-vpn-address>:5001`; configure the same `EDGE_UNLOCK_TOKEN` on both stacks.
-
-### Edge + cloud deployment topology
-
-The project is designed for a hybrid deployment model that matches the controller installation pattern:
-
-- The edge service runs on-site, next to the UHPPOTE hardware.
-- The edge runtime owns local network access to the controller and runs the synchronization watcher.
-- The cloud tier hosts the web application, PostgreSQL database, reporting, and admin workflows.
-
-This is the deployment split now represented in the repository:
-
-```text
-Cloud site                                              Onsite controller site
-+------------------------------+       +-----------------------------------+
-| hoa-os-web                   |<----->| edge-sync                         |
-| PostgreSQL and SQL logic     |  VPN  | watcher / UHPPOTED Python bindings|
-+------------------------------+       | uhppoted-rest API :8080           |
-                         | Watchtower                        |
-                         +----------------+------------------+
-                                 |
-                                local UDP
-                                 v
-                          +---------------------------+
-                          | UHPPOTE controllers       |
-                          +---------------------------+
-```
-
-The repository includes separate compose files for the edge and cloud roles. The edge runtime communicates directly with the UHPPOTED controller network while the main web app and database run centrally.
-
-The deployment services represent that split:
-
-- `hoa-os-web`: central Flask application and admin dashboard
-- `postgres`: PostgreSQL system-of-record database
-- `edge-sync`: on-site synchronization worker with Python UHPPOTED bindings
-- `edge-api`: authenticated onsite endpoint for cloud-initiated door unlocks
-- `uhppoted-rest`: on-site UHPPOTED REST endpoints
-- `watchtower`: edge image update service
-
-Run only the cloud deployment when desired by using `docker-compose.cloud.yaml`; install and start `docker-compose.edge.yaml` separately at each controller site.
-
-### Running locally with a virtual environment
+### 3. Running Locally in a Virtual Environment
 
 ```bash
-source my_venv/bin/activate
+# Create and activate virtual environment
+python3 -m venv .venv
+source .venv/bin/activate
+
+# Install dependencies and project in editable mode
+pip install -r requirements.txt
 pip install -e .
+
+# Run test suite
 python3 -m unittest discover tests
 ```
-
----
-
-## Notes
-
-- Some migration artifacts and older naming still exist in comments or legacy modules during the transition period.
-- The effective runtime architecture is now UHPPOTED-backed, database-driven, and split between edge-local controller synchronization and centralized cloud services.
-- This README reflects the current behavior and deployment model rather than the older BeSeen assumptions.
-
-
