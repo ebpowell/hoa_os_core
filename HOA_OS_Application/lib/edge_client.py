@@ -7,14 +7,18 @@ def unlock_door(controller_id: int, door_no: int) -> bool:
     """Request an authenticated unlock from the configured onsite edge API."""
     endpoint = os.getenv("EDGE_UNLOCK_URL", "").rstrip("/")
     token = os.getenv("EDGE_UNLOCK_TOKEN", "")
-    if not endpoint or not token:
-        raise RuntimeError("EDGE_UNLOCK_URL and EDGE_UNLOCK_TOKEN must be configured")
+    if not endpoint:
+        raise RuntimeError("EDGE_UNLOCK_URL must be configured")
+
+    headers = {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
 
     try:
         response = requests.post(
             f"{endpoint}/api/unlock",
             json={"controller_id": controller_id, "door_no": door_no},
-            headers={"Authorization": f"Bearer {token}"},
+            headers=headers,
             timeout=float(os.getenv("EDGE_UNLOCK_TIMEOUT", "5")),
         )
     except requests.RequestException as exc:

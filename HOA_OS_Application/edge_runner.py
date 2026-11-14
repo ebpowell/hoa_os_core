@@ -104,12 +104,13 @@ def main():
     t_listener = threading.Thread(target=supervisor.start_swipe_listener, name="SwipeListenerThread", daemon=True)
     t_listener.start()
 
-    # 2. Start Edge API thread (if EDGE_UNLOCK_TOKEN is provided)
+    # 2. Start Edge API thread
     if os.getenv("EDGE_UNLOCK_TOKEN"):
-        t_api = threading.Thread(target=supervisor.start_api_server, name="EdgeApiThread", daemon=True)
-        t_api.start()
+        log_info("Starting Edge Unlock API with bearer token authentication.")
     else:
-        log_info("EDGE_UNLOCK_TOKEN not set; Edge Unlock API will not start.")
+        log_info("EDGE_UNLOCK_TOKEN not set; starting Edge Unlock API in unauthenticated local mode.")
+    t_api = threading.Thread(target=supervisor.start_api_server, name="EdgeApiThread", daemon=True)
+    t_api.start()
 
     # 3. Run Watcher on main async event loop
     try:

@@ -19,14 +19,12 @@ def healthcheck():
 @app.post("/api/unlock")
 def unlock_controller_door():
     expected_token = os.getenv("EDGE_UNLOCK_TOKEN", "")
-    if not expected_token:
-        return jsonify({"error": "unlock service is not configured"}), 503
-
-    auth_scheme, _, supplied_token = request.headers.get("Authorization", "").partition(" ")
-    if auth_scheme.lower() != "bearer" or not hmac.compare_digest(
-        supplied_token, expected_token
-    ):
-        return jsonify({"error": "unauthorized"}), 401
+    if expected_token:
+        auth_scheme, _, supplied_token = request.headers.get("Authorization", "").partition(" ")
+        if auth_scheme.lower() != "bearer" or not hmac.compare_digest(
+            supplied_token, expected_token
+        ):
+            return jsonify({"error": "unauthorized"}), 401
 
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
@@ -76,7 +74,7 @@ def unlock_controller_door():
 
 def main():
     if not os.getenv("EDGE_UNLOCK_TOKEN"):
-        raise RuntimeError("EDGE_UNLOCK_TOKEN must be configured before starting the edge API")
+        log_error("WARNING: EDGE_UNLOCK_TOKEN is not configured; running in unauthenticated mode.")
 
     from waitress import serve
 
