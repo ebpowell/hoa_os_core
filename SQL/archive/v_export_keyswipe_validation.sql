@@ -1,3 +1,8 @@
+-- =============================================================================
+-- DEPRECATED / ARCHIVED: Analytical keyswipe audit query.
+Not referenced in active HOA_OS application workflows.
+-- =============================================================================
+
 drop view door_controller.v_export_keyswipe_validation;
 create or replace view door_controller.v_export_keyswipe_validation as
 with input_data as 

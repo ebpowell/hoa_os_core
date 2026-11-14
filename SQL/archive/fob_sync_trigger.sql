@@ -1,3 +1,8 @@
+-- =============================================================================
+-- DEPRECATED: Legacy direct-to-hardware PL/Python trigger using BeSeen DataManager.
+Superseded by uhppoted_updates_triggers.sql and native HOA_OS edge sync.
+-- =============================================================================
+
 -- Enable the Python extension in PostgreSQL
 CREATE EXTENSION IF NOT EXISTS plpython3u;
 

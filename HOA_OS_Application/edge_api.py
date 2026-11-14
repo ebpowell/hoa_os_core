@@ -80,7 +80,7 @@ def main():
 
     from waitress import serve
 
-    host = os.getenv("EDGE_API_BIND", "127.0.0.1")
+    host = os.getenv("EDGE_API_BIND", "0.0.0.0")
     port = int(os.getenv("EDGE_API_PORT", "5001"))
     serve(app, host=host, port=port)
 

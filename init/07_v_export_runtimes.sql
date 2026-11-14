@@ -1,3 +1,11 @@
+-- =============================================================================
+-- DEPRECATED VIEW: key_fobs.v_export_runtimes
+-- =============================================================================
+-- This view was previously used to calculate daily permission runtime boundary
+-- changes for legacy poll-based reconcilers. In the native UHPPOTE model, schedules
+-- are managed via uhppoted.v_static_timeprofile and uhppoted.v_event_timeprofile.
+-- =============================================================================
+
 drop view if exists key_fobs.v_export_runtimes;
 create or replace view key_fobs.v_export_runtimes as
 WITH permissions AS (

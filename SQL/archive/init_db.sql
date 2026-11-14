@@ -1,3 +1,8 @@
+-- =============================================================================
+-- DEPRECATED: Legacy database initialization script.
+Superseded by init/01_init_db.sql (used by docker-entrypoint-initdb.d).
+-- =============================================================================
+
 -- Database Initialization Script for BeSeenDoorController
 -- Refactored for Property-Owner relationship
 

@@ -1,3 +1,7 @@
+-- =============================================================================
+-- SUPERSEDED: Duplicate of active init/04_observability.sql.
+-- =============================================================================
+
 -- Observability Schema Extensions for Database Metrics
 
 -- Create controller_metrics table
