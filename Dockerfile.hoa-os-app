@@ -46,6 +46,10 @@ USER doorcontroller
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
+# Copy init and SQL directories for database functions and trigger deployments
+COPY --chown=doorcontroller:doorcontroller init /app/init
+COPY --chown=doorcontroller:doorcontroller SQL /app/SQL
+
 EXPOSE 5000
 
 CMD ["hoa_os_web"]
