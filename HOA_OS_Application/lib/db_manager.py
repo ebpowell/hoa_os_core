@@ -1279,16 +1279,16 @@ class FobDatabaseManager:
             else:
                 cidr = controller_ip
             query = """
-                SELECT door_id, door_no, door_desc, controller AS controller_id, controller_ip
+                SELECT door_id, door_no, door_desc, COALESCE(controller_serial_no, controller) AS controller_id, controller_ip
                 FROM door_controller.door 
                 where controller_ip = %s 
                 ORDER BY door_id ASC;"""
         else:
             cidr = None
             query = """
-                            SELECT door_id, door_no, door_desc, controller AS controller_id, controller_ip
-                            FROM door_controller.door 
-                            ORDER BY door_id ASC;"""
+                SELECT door_id, door_no, door_desc, COALESCE(controller_serial_no, controller) AS controller_id, controller_ip
+                FROM door_controller.door 
+                ORDER BY door_id ASC;"""
 
         # log_info("Database: Fetching door details.")
         with self._get_connection() as conn:

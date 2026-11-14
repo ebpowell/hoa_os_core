@@ -8,9 +8,10 @@ from HOA_OS_Application.lib.base import DoorAccessCard, u as uhppote_client
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error, log_warning
 
 
-def unlock_door(controller_id: int, door_no: int) -> bool:
+def unlock_door(controller_id: int, door_no: int, controller_ip: Optional[str] = None) -> bool:
     """Send a door-open command through the UHPPOTED controller client."""
-    response = uhppote_client.open_door(controller_id, door_no)
+    target = (controller_id, controller_ip, "udp") if controller_ip else controller_id
+    response = uhppote_client.open_door(target, door_no)
     return response is not None and bool(response.opened)
 
 

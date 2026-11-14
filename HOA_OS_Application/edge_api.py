@@ -49,22 +49,63 @@ def unlock_controller_door():
         with connect(connect_string) as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT 1 FROM door_controller.door "
-                    "WHERE controller = %s AND door_no = %s",
-                    (controller_id, door_no),
+                    """
+                    SELECT COALESCE(controller_serial_no, controller), controller_ip
+                    FROM door_controller.door
+                    WHERE (controller = %s OR controller_serial_no = %s) AND door_no = %s
+                    LIMIT 1
+                    """,
+                    (controller_id, controller_id, door_no),
                 )
-                known_door = cur.fetchone()
+                door_row = cur.fetchone()
+
+                if not door_row:
+                    return jsonify({"error": "controller door not found"}), 404
+
+                # Determine hardware serial number and controller IP
+                if len(door_row) > 1 and door_row[0]:
+                    target_serial = int(door_row[0])
+                    raw_ip = str(door_row[1]).replace("/32", "").strip() if door_row[1] else None
+                    target_ip = f"{raw_ip}:60000" if raw_ip and ":" not in raw_ip else raw_ip
+                elif door_row and door_row[0] and int(door_row[0]) > 1000:
+                    target_serial = int(door_row[0])
+                    target_ip = None
+                else:
+                    target_serial = controller_id
+                    target_ip = None
+
+                # If serial is a small integer (< 1000), it is likely a DB primary key (e.g. 1 or 2);
+                # resolve the actual physical hardware serial number from door_controller.controller
+                if target_serial < 1000:
+                    try:
+                        cur.execute(
+                            """
+                            SELECT COALESCE(controller_serial_no, serial_number), ip_address
+                            FROM door_controller.controller
+                            WHERE controller_id = %s OR id = %s
+                            LIMIT 1
+                            """,
+                            (target_serial, target_serial),
+                        )
+                        c_row = cur.fetchone()
+                        if c_row and c_row[0]:
+                            target_serial = int(c_row[0])
+                            if not target_ip and c_row[1]:
+                                raw_ip = str(c_row[1]).replace("/32", "").strip()
+                                target_ip = f"{raw_ip}:60000" if ":" not in raw_ip else raw_ip
+                    except Exception:
+                        pass
     except Exception as exc:
         log_error(f"Edge unlock authorization lookup failed: {exc}")
         return jsonify({"error": "could not validate controller door"}), 503
 
-    if not known_door:
-        return jsonify({"error": "controller door not found"}), 404
-
     try:
-        opened = uhppoted_unlock(controller_id, door_no)
+        if target_ip:
+            opened = uhppoted_unlock(target_serial, door_no, controller_ip=target_ip)
+        else:
+            opened = uhppoted_unlock(target_serial, door_no)
     except Exception as exc:
-        log_error(f"UHPPOTED unlock failed for controller {controller_id}, door {door_no}: {exc}")
+        log_error(f"UHPPOTED unlock failed for controller {target_serial} (requested {controller_id}), door {door_no}: {exc}")
         return jsonify({"error": "controller unlock failed"}), 502
 
     if not opened:
