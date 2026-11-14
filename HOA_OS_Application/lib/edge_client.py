@@ -18,14 +18,15 @@ def unlock_door(controller_id: int, door_no: int) -> bool:
             timeout=float(os.getenv("EDGE_UNLOCK_TIMEOUT", "5")),
         )
     except requests.RequestException as exc:
-        raise RuntimeError("Could not reach the onsite unlock service") from exc
+        raise RuntimeError(f"Could not reach the onsite unlock service at {endpoint}: {exc}") from exc
 
     if response.status_code != 200:
-        raise RuntimeError(f"Onsite unlock service returned HTTP {response.status_code}")
+        detail = response.text.strip() if response.text else "No details"
+        raise RuntimeError(f"Onsite unlock service returned HTTP {response.status_code}: {detail}")
 
     try:
         result = response.json()
     except ValueError as exc:
-        raise RuntimeError("Onsite unlock service returned an invalid response") from exc
+        raise RuntimeError(f"Onsite unlock service returned an invalid JSON response: {exc}") from exc
 
     return isinstance(result, dict) and result.get("opened") is True

@@ -31,7 +31,7 @@ class EdgeSupervisor:
 
     def start_api_server(self):
         """Starts Waitress WSGI server in a background daemon thread."""
-        host = os.getenv("EDGE_API_BIND", "127.0.0.1")
+        host = os.getenv("EDGE_API_BIND", "0.0.0.0")
         port = int(os.getenv("EDGE_API_PORT", "5001"))
         log_info(f"Starting Edge Unlock API on http://{host}:{port}")
         try:

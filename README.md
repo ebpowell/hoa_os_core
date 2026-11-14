@@ -237,7 +237,7 @@ ssl:
 | `POSTGRES_BIND_ADDRESS` | Interface address for PostgreSQL listener in cloud container | `192.168.51.250` (VPN IP) |
 | `EDGE_UNLOCK_URL` | Cloud web app URL pointing to edge unlock endpoint | `http://192.168.51.100:5001` |
 | `EDGE_UNLOCK_TOKEN` | Shared secret bearer token for remote door unlock requests | Strong random secret |
-| `EDGE_API_BIND` | Local interface address for the edge unlock API | `192.168.51.100` (VPN IP) |
+| `EDGE_API_BIND` | Local interface address for the edge unlock API | `0.0.0.0` (all interfaces) or VPN IP |
 | `EDGE_API_PORT` | Port for the edge unlock API | `5001` |
 | `UHPPOTE_BIND` | Local interface address for UHPPOTE UDP sockets | `0.0.0.0` |
 | `UHPPOTE_BROADCAST` | Broadcast destination address and port for controller commands | `255.255.255.255:60000` |
