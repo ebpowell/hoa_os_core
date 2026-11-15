@@ -28,11 +28,11 @@ BEGIN
         CURRENT_DATE,
         'card',
         FALSE,
-        c.controller_serial_no
+        c.serial_number 
     FROM (
-        SELECT DISTINCT controller_serial_no
+        SELECT DISTINCT serial_number
         FROM door_controller.controller
-        WHERE controller_serial_no IS NOT NULL
+        WHERE serial_number IS NOT NULL
     ) c;
 
     RETURN COALESCE(NEW, OLD);
@@ -63,11 +63,11 @@ BEGIN
         CURRENT_DATE,
         'static_time_profile',
         FALSE,
-        c.controller_serial_no
+        c.serial_number as controller_serial_no
     FROM (
-        SELECT DISTINCT controller_serial_no
+        SELECT DISTINCT serial_number
         FROM door_controller.controller
-        WHERE controller_serial_no IS NOT NULL
+        WHERE serial_number IS NOT NULL
     ) c;
 
     RETURN COALESCE(NEW, OLD);
@@ -100,11 +100,11 @@ BEGIN
         CURRENT_DATE,
         'event_time_profile',
         FALSE,
-        c.controller_serial_no
+        c.serial_number as controller_serial_no
     FROM (
-        SELECT DISTINCT controller_serial_no
+        SELECT DISTINCT serial_number
         FROM door_controller.controller
-        WHERE controller_serial_no IS NOT NULL
+        WHERE serial_number IS NOT NULL
     ) c;
 
     -- Queue door_firstcard changes
@@ -118,11 +118,11 @@ BEGIN
         CURRENT_DATE,
         'door_firstcard',
         FALSE,
-        c.controller_serial_no
+        c.serial_number as controller_serial_no
     FROM (
-        SELECT DISTINCT controller_serial_no
+        SELECT DISTINCT serial_number
         FROM door_controller.controller
-        WHERE controller_serial_no IS NOT NULL
+        WHERE serial_number IS NOT NULL
     ) c;
 
     RETURN COALESCE(NEW, OLD);
