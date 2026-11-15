@@ -20,15 +20,6 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
--- Name: dataload; Type: SCHEMA; Schema: -; Owner: wentworth_user
---
-
-CREATE SCHEMA dataload;
-
-
-ALTER SCHEMA dataload OWNER TO wentworth_user;
-
---
 -- Name: door_controller; Type: SCHEMA; Schema: -; Owner: wentworth_user
 --
 
@@ -38,15 +29,6 @@ CREATE SCHEMA door_controller;
 ALTER SCHEMA door_controller OWNER TO wentworth_user;
 
 --
--- Name: finances; Type: SCHEMA; Schema: -; Owner: wentworth_user
---
-
-CREATE SCHEMA finances;
-
-
-ALTER SCHEMA finances OWNER TO wentworth_user;
-
---
 -- Name: key_fobs; Type: SCHEMA; Schema: -; Owner: wentworth_user
 --
 
@@ -54,24 +36,6 @@ CREATE SCHEMA key_fobs;
 
 
 ALTER SCHEMA key_fobs OWNER TO wentworth_user;
-
---
--- Name: pool_monitor; Type: SCHEMA; Schema: -; Owner: wentworth_user
---
-
-CREATE SCHEMA pool_monitor;
-
-
-ALTER SCHEMA pool_monitor OWNER TO wentworth_user;
-
---
--- Name: webpage; Type: SCHEMA; Schema: -; Owner: wentworth_user
---
-
-CREATE SCHEMA webpage;
-
-
-ALTER SCHEMA webpage OWNER TO wentworth_user;
 
 --
 -- Name: pgcrypto; Type: EXTENSION; Schema: -; Owner: -
@@ -164,75 +128,6 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
--- Name: access_list_from_controller_slop; Type: TABLE; Schema: dataload; Owner: wentworth_user
---
-
-CREATE TABLE dataload.access_list_from_controller_slop (
-    record_id integer,
-    fob_id integer,
-    door_controller integer,
-    status text,
-    door_id integer,
-    controller_ip cidr,
-    record_time timestamp with time zone
-);
-
-
-ALTER TABLE dataload.access_list_from_controller_slop OWNER TO wentworth_user;
-
---
--- Name: fobs_slop; Type: TABLE; Schema: dataload; Owner: wentworth_user
---
-
-CREATE TABLE dataload.fobs_slop (
-    record_id integer,
-    fob_id integer,
-    controller_ip cidr,
-    record_time timestamp with time zone
-);
-
-
-ALTER TABLE dataload.fobs_slop OWNER TO wentworth_user;
-
---
--- Name: fobs_slop_record_id_seq; Type: SEQUENCE; Schema: dataload; Owner: wentworth_user
---
-
-CREATE SEQUENCE dataload.fobs_slop_record_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE dataload.fobs_slop_record_id_seq OWNER TO wentworth_user;
-
---
--- Name: fobs_slop_record_id_seq; Type: SEQUENCE OWNED BY; Schema: dataload; Owner: wentworth_user
---
-
-ALTER SEQUENCE dataload.fobs_slop_record_id_seq OWNED BY dataload.fobs_slop.record_id;
-
-
---
--- Name: t_keyswipes_slop; Type: TABLE; Schema: dataload; Owner: wentworth_user
---
-
-CREATE TABLE dataload.t_keyswipes_slop (
-    record_id bigint,
-    fob_id bigint,
-    status text,
-    door integer,
-    swipe_timestamp text,
-    door_controller_ip text
-);
-
-
-ALTER TABLE dataload.t_keyswipes_slop OWNER TO wentworth_user;
-
---
 -- Name: door; Type: TABLE; Schema: door_controller; Owner: wentworth_user
 --
 
@@ -246,21 +141,6 @@ CREATE TABLE door_controller.door (
 
 
 ALTER TABLE door_controller.door OWNER TO wentworth_user;
-
---
--- Name: v_fob_slop_append; Type: VIEW; Schema: dataload; Owner: wentworth_user
---
-
-CREATE VIEW dataload.v_fob_slop_append AS
- SELECT DISTINCT fs.record_id,
-    fs.fob_id,
-    fs.record_time,
-    d.controller AS controller_id
-   FROM (dataload.fobs_slop fs
-     JOIN door_controller.door d ON (((fs.controller_ip)::inet = (d.controller_ip)::inet)));
-
-
-ALTER VIEW dataload.v_fob_slop_append OWNER TO wentworth_user;
 
 --
 -- Name: access_list_from_controller; Type: TABLE; Schema: door_controller; Owner: wentworth_user
@@ -612,7 +492,7 @@ CREATE VIEW door_controller.v_pool_usage_sats AS
             family_usage.year
            FROM family_usage
           GROUP BY family_usage.year, family_usage.swipe_count, family_usage.address
-        ), annual_swipes AS (
+        ), annual_swipes AS ( 
          SELECT count(*) AS annual_swipe_count,
             EXTRACT(year FROM vks.swipe_time) AS year
            FROM (door_controller.v_keyswipes vks
@@ -726,42 +606,6 @@ CREATE VIEW door_controller.v_tenniscourt_daily_usage AS
 
 
 ALTER VIEW door_controller.v_tenniscourt_daily_usage OWNER TO wentworth_user;
-
---
--- Name: budget_categories_values_hist; Type: TABLE; Schema: finances; Owner: wentworth_user
---
-
-CREATE TABLE finances.budget_categories_values_hist (
-    record_id integer NOT NULL,
-    category character varying,
-    amount numeric,
-    year integer
-);
-
-
-ALTER TABLE finances.budget_categories_values_hist OWNER TO wentworth_user;
-
---
--- Name: budget_categories_values_hist_record_id_seq; Type: SEQUENCE; Schema: finances; Owner: wentworth_user
---
-
-CREATE SEQUENCE finances.budget_categories_values_hist_record_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE finances.budget_categories_values_hist_record_id_seq OWNER TO wentworth_user;
-
---
--- Name: budget_categories_values_hist_record_id_seq; Type: SEQUENCE OWNED BY; Schema: finances; Owner: wentworth_user
---
-
-ALTER SEQUENCE finances.budget_categories_values_hist_record_id_seq OWNED BY finances.budget_categories_values_hist.record_id;
-
 
 --
 -- Name: audit_logs; Type: TABLE; Schema: key_fobs; Owner: wentworth_user
@@ -992,182 +836,6 @@ CREATE VIEW key_fobs.v_system_fobids_to_remove AS
 ALTER VIEW key_fobs.v_system_fobids_to_remove OWNER TO wentworth_user;
 
 --
--- Name: pool_monitors; Type: TABLE; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE TABLE pool_monitor.pool_monitors (
-    monitor_id integer NOT NULL,
-    frist_name character varying,
-    last_name character varying,
-    property_id integer
-);
-
-
-ALTER TABLE pool_monitor.pool_monitors OWNER TO wentworth_user;
-
---
--- Name: newtable_monitor_id_seq; Type: SEQUENCE; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE SEQUENCE pool_monitor.newtable_monitor_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE pool_monitor.newtable_monitor_id_seq OWNER TO wentworth_user;
-
---
--- Name: newtable_monitor_id_seq; Type: SEQUENCE OWNED BY; Schema: pool_monitor; Owner: wentworth_user
---
-
-ALTER SEQUENCE pool_monitor.newtable_monitor_id_seq OWNED BY pool_monitor.pool_monitors.monitor_id;
-
-
---
--- Name: payroll_date; Type: TABLE; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE TABLE pool_monitor.payroll_date (
-    pr_date_id integer NOT NULL,
-    payroll_date date
-);
-
-
-ALTER TABLE pool_monitor.payroll_date OWNER TO wentworth_user;
-
---
--- Name: payroll_date_pr_date_id_seq; Type: SEQUENCE; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE SEQUENCE pool_monitor.payroll_date_pr_date_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE pool_monitor.payroll_date_pr_date_id_seq OWNER TO wentworth_user;
-
---
--- Name: payroll_date_pr_date_id_seq; Type: SEQUENCE OWNED BY; Schema: pool_monitor; Owner: wentworth_user
---
-
-ALTER SEQUENCE pool_monitor.payroll_date_pr_date_id_seq OWNED BY pool_monitor.payroll_date.pr_date_id;
-
-
---
--- Name: pool_monitor_schedule; Type: TABLE; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE TABLE pool_monitor.pool_monitor_schedule (
-    schedule_date character varying(50),
-    first_name character varying(50)
-);
-
-
-ALTER TABLE pool_monitor.pool_monitor_schedule OWNER TO wentworth_user;
-
---
--- Name: v_monitor_fobs; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE VIEW pool_monitor.v_monitor_fobs AS
- SELECT kf.fob_id,
-    pm.frist_name AS first_name,
-    pm.last_name
-   FROM (pool_monitor.pool_monitors pm
-     JOIN key_fobs.keyfobs kf ON ((pm.property_id = kf.property_id)));
-
-
-ALTER VIEW pool_monitor.v_monitor_fobs OWNER TO wentworth_user;
-
---
--- Name: v_fob_schedule; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE VIEW pool_monitor.v_fob_schedule AS
- SELECT mf.fob_id,
-    pms.schedule_date,
-    mf.first_name,
-    mf.last_name
-   FROM (pool_monitor.pool_monitor_schedule pms
-     JOIN pool_monitor.v_monitor_fobs mf ON (((mf.first_name)::text = (pms.first_name)::text)));
-
-
-ALTER VIEW pool_monitor.v_fob_schedule OWNER TO wentworth_user;
-
---
--- Name: v_pool_duty; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE VIEW pool_monitor.v_pool_duty AS
- WITH potential_swipes AS (
-         SELECT vfs_1.fob_id,
-            to_timestamp((vfs_1.schedule_date)::text, 'MM/DD/YYYY'::text) AS schedule_date
-           FROM (door_controller.v_keyswipes vk
-             JOIN pool_monitor.v_fob_schedule vfs_1 ON ((vk.fob_id = vfs_1.fob_id)))
-          WHERE ((vk.swipe_time > to_timestamp(concat(vfs_1.schedule_date, ':18:00'), 'MM/DD/YYYY:HH24:MI'::text)) AND (vk.swipe_time < (to_timestamp(concat(vfs_1.schedule_date, ':10:00'), 'MM/DD/YYYY:HH24:MI'::text) + '1 day'::interval)) AND ((vk.door_desc)::text ~~ 'Pool%'::text))
-        )
- SELECT DISTINCT (ps.schedule_date)::date AS schedule_date,
-    vfs.first_name,
-    vfs.last_name,
-    (concat(EXTRACT(year FROM ps.schedule_date), '-', EXTRACT(month FROM ps.schedule_date), '-', '01'))::date AS payroll_date
-   FROM (pool_monitor.v_fob_schedule vfs
-     JOIN potential_swipes ps ON (((ps.fob_id = vfs.fob_id) AND (ps.schedule_date = to_timestamp((vfs.schedule_date)::text, 'MM/DD/YYY'::text)))))
-  ORDER BY ((ps.schedule_date)::date);
-
-
-ALTER VIEW pool_monitor.v_pool_duty OWNER TO wentworth_user;
-
---
--- Name: v_missed_days; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE VIEW pool_monitor.v_missed_days AS
- SELECT p.schedule_date,
-    p.first_name
-   FROM (pool_monitor.pool_monitor_schedule p
-     FULL JOIN pool_monitor.v_pool_duty v ON ((to_date((p.schedule_date)::text, 'MM/DD/YYYY'::text) = v.schedule_date)))
-  WHERE ((v.first_name IS NULL) AND (to_date((p.schedule_date)::text, 'MM/DD/YYYY'::text) > to_date('5/17/2025'::text, 'MM/DD/YYYY'::text)));
-
-
-ALTER VIEW pool_monitor.v_missed_days OWNER TO wentworth_user;
-
---
--- Name: v_payroll; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE VIEW pool_monitor.v_payroll AS
- SELECT count(*) AS duty_days,
-    concat(first_name, ' ', last_name) AS name,
-    payroll_date
-   FROM pool_monitor.v_pool_duty
-  GROUP BY first_name, last_name, payroll_date
-  ORDER BY payroll_date;
-
-
-ALTER VIEW pool_monitor.v_payroll OWNER TO wentworth_user;
-
---
--- Name: v_payroll_checksum; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
---
-
-CREATE VIEW pool_monitor.v_payroll_checksum AS
- SELECT sum(duty_days) AS sum,
-    payroll_date
-   FROM pool_monitor.v_payroll vp
-  GROUP BY payroll_date;
-
-
-ALTER VIEW pool_monitor.v_payroll_checksum OWNER TO wentworth_user;
-
---
 -- Name: pool_events; Type: TABLE; Schema: public; Owner: wentworth_user
 --
 
@@ -1334,93 +1002,6 @@ CREATE VIEW public.v_system_missing_assigned_fobs AS
 ALTER VIEW public.v_system_missing_assigned_fobs OWNER TO wentworth_user;
 
 --
--- Name: members; Type: TABLE; Schema: webpage; Owner: wentworth_user
---
-
-CREATE TABLE webpage.members (
-    resident_name character varying(50),
-    email character varying(50),
-    last_sign_in timestamp without time zone,
-    street_address character varying(50)
-);
-
-
-ALTER TABLE webpage.members OWNER TO wentworth_user;
-
---
--- Name: online_payments; Type: TABLE; Schema: webpage; Owner: wentworth_user
---
-
-CREATE TABLE webpage.online_payments (
-    date text,
-    description text,
-    amount numeric
-);
-
-
-ALTER TABLE webpage.online_payments OWNER TO wentworth_user;
-
---
--- Name: page_details; Type: TABLE; Schema: webpage; Owner: wentworth_user
---
-
-CREATE TABLE webpage.page_details (
-    pd_id integer NOT NULL,
-    page_name character varying,
-    login_req character varying,
-    online_payment character varying,
-    admin boolean,
-    static boolean
-);
-
-
-ALTER TABLE webpage.page_details OWNER TO wentworth_user;
-
---
--- Name: page_details_pd_id_seq; Type: SEQUENCE; Schema: webpage; Owner: wentworth_user
---
-
-CREATE SEQUENCE webpage.page_details_pd_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE webpage.page_details_pd_id_seq OWNER TO wentworth_user;
-
---
--- Name: page_details_pd_id_seq; Type: SEQUENCE OWNED BY; Schema: webpage; Owner: wentworth_user
---
-
-ALTER SEQUENCE webpage.page_details_pd_id_seq OWNED BY webpage.page_details.pd_id;
-
-
---
--- Name: page_hits; Type: TABLE; Schema: webpage; Owner: wentworth_user
---
-
-CREATE TABLE webpage.page_hits (
-    page character varying(50),
-    page_views integer,
-    avg_time_on_page character varying(50),
-    exit_rate character varying(50),
-    data_date date
-);
-
-
-ALTER TABLE webpage.page_hits OWNER TO wentworth_user;
-
---
--- Name: fobs_slop record_id; Type: DEFAULT; Schema: dataload; Owner: wentworth_user
---
-
-ALTER TABLE ONLY dataload.fobs_slop ALTER COLUMN record_id SET DEFAULT nextval('dataload.fobs_slop_record_id_seq'::regclass);
-
-
---
 -- Name: access_list_from_controller acl_record_id; Type: DEFAULT; Schema: door_controller; Owner: wentworth_user
 --
 
@@ -1432,13 +1013,6 @@ ALTER TABLE ONLY door_controller.access_list_from_controller ALTER COLUMN acl_re
 --
 
 ALTER TABLE ONLY door_controller.system_fobs ALTER COLUMN fob_record_id SET DEFAULT nextval('door_controller.fobs_record_id_seq'::regclass);
-
-
---
--- Name: budget_categories_values_hist record_id; Type: DEFAULT; Schema: finances; Owner: wentworth_user
---
-
-ALTER TABLE ONLY finances.budget_categories_values_hist ALTER COLUMN record_id SET DEFAULT nextval('finances.budget_categories_values_hist_record_id_seq'::regclass);
 
 
 --
@@ -1470,31 +1044,10 @@ ALTER TABLE ONLY key_fobs.users ALTER COLUMN user_id SET DEFAULT nextval('key_fo
 
 
 --
--- Name: payroll_date pr_date_id; Type: DEFAULT; Schema: pool_monitor; Owner: wentworth_user
---
-
-ALTER TABLE ONLY pool_monitor.payroll_date ALTER COLUMN pr_date_id SET DEFAULT nextval('pool_monitor.payroll_date_pr_date_id_seq'::regclass);
-
-
---
--- Name: pool_monitors monitor_id; Type: DEFAULT; Schema: pool_monitor; Owner: wentworth_user
---
-
-ALTER TABLE ONLY pool_monitor.pool_monitors ALTER COLUMN monitor_id SET DEFAULT nextval('pool_monitor.newtable_monitor_id_seq'::regclass);
-
-
---
 -- Name: pool_events eventid; Type: DEFAULT; Schema: public; Owner: wentworth_user
 --
 
 ALTER TABLE ONLY public.pool_events ALTER COLUMN eventid SET DEFAULT nextval('public.pool_events_eventid_seq'::regclass);
-
-
---
--- Name: page_details pd_id; Type: DEFAULT; Schema: webpage; Owner: wentworth_user
---
-
-ALTER TABLE ONLY webpage.page_details ALTER COLUMN pd_id SET DEFAULT nextval('webpage.page_details_pd_id_seq'::regclass);
 
 
 --
@@ -1511,14 +1064,6 @@ ALTER TABLE ONLY door_controller.access_list_from_controller
 
 ALTER TABLE ONLY door_controller.system_fobs
     ADD CONSTRAINT fobs_pk PRIMARY KEY (fob_record_id);
-
-
---
--- Name: budget_categories_values_hist budget_categories_values_hist_pk; Type: CONSTRAINT; Schema: finances; Owner: wentworth_user
---
-
-ALTER TABLE ONLY finances.budget_categories_values_hist
-    ADD CONSTRAINT budget_categories_values_hist_pk PRIMARY KEY (record_id);
 
 
 --
@@ -1599,22 +1144,6 @@ ALTER TABLE ONLY key_fobs.users
 
 ALTER TABLE ONLY key_fobs.users
     ADD CONSTRAINT users_username_key UNIQUE (username);
-
-
---
--- Name: pool_monitors newtable_pk; Type: CONSTRAINT; Schema: pool_monitor; Owner: wentworth_user
---
-
-ALTER TABLE ONLY pool_monitor.pool_monitors
-    ADD CONSTRAINT newtable_pk PRIMARY KEY (monitor_id);
-
-
---
--- Name: payroll_date payroll_date_pk; Type: CONSTRAINT; Schema: pool_monitor; Owner: wentworth_user
---
-
-ALTER TABLE ONLY pool_monitor.payroll_date
-    ADD CONSTRAINT payroll_date_pk PRIMARY KEY (pr_date_id);
 
 
 --
