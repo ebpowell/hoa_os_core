@@ -2,6 +2,7 @@
 CREATE EXTENSION IF NOT EXISTS plpython3u;
 
 -- 1. Create the PL/Python Trigger Function for Google Calendar Sync
+-- DEPRECATED: In-database PL/Python GCal sync trigger is deprecated; synchronization is now triggered directly at the application layer via trigger_gcal_sync() in web_app/app.py.
 CREATE OR REPLACE FUNCTION key_fobs.process_gcal_sync_py()
 RETURNS TRIGGER AS $$
     import sys

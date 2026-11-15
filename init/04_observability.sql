@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS door_controller.controller_metrics (
 );
 
 -- View: compare assigned fobs
+-- DEPRECATED: Not referenced by Python application components.
 drop view if EXISTS door_controller.vint_system_assigned_fob_compare cascade;
 CREATE OR REPLACE VIEW door_controller.vint_system_assigned_fob_compare AS
 WITH latest_system_fobs AS (
@@ -35,6 +36,7 @@ FULL OUTER JOIN latest_system_fobs s
 ON a.fob_id = s.fob_id;
 
 -- View: assigned fobs missing from specific controllers
+-- DEPRECATED: Not referenced by Python application components.
 drop VIEW if EXISTS door_controller.vext_system_missing_assigned_fobs cascade;
 CREATE OR REPLACE VIEW door_controller.vext_system_missing_assigned_fobs AS
 WITH active_controllers AS (
@@ -63,6 +65,7 @@ ON efc.fob_id = lsf.fob_id AND efc.controller_ip = lsf.controller_ip
 WHERE lsf.fob_id IS NULL;
 
 -- View: fobs present on controllers that are not assigned in the system
+-- DEPRECATED: Not referenced by Python application components.
 drop VIEW if exists door_controller.vext_system_unassigned_fobs cascade;
 CREATE OR REPLACE VIEW door_controller.vext_system_unassigned_fobs AS
 WITH latest_system_fobs AS (
@@ -82,7 +85,7 @@ WHERE k.fob_id IS NULL;
 
 -- Generate data set of resident fobs incorrectly denied by week, door, fob_id, and family
 -- door_controller.v_export_resident_forbids source
-
+-- DEPRECATED: Not referenced by Python application components.
 CREATE OR REPLACE VIEW door_controller.v_export_resident_forbids
 AS SELECT count(*) AS count,
     kf.fob_id,
@@ -103,7 +106,7 @@ AS SELECT count(*) AS count,
 -- official list representing fobs that shouldn't be in circulation
 drop view if exists door_controller.v_export_valid_forbids;
 -- door_controller.v_export_valid_forbids source
-
+-- DEPRECATED: Not referenced by Python application components.
 CREATE OR REPLACE VIEW door_controller.v_export_valid_forbids
 AS SELECT count(*) AS count,
     tk.fob_id,

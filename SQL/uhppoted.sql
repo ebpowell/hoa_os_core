@@ -57,6 +57,7 @@ $$ LANGUAGE plpgsql IMMUTABLE STRICT;
 
 -- Database updates 
 -- Use to inform daily su=ync which values need to be propogated to system
+-- DEPRECATED: Replaced by uhppoted.uhppoted_updates polling in watcher.py; not called by Python code.
 drop view if exists uhppoted.v_synch_changes;
 create or replace view uhppoted.v_synch_changes as 
 select uu.table_change from uhppoted.uhppoted_updates uu
@@ -521,6 +522,7 @@ Fields:
 
 
 -- Card-level FirstCard permissions view
+-- DEPRECATED: Not referenced by Python application components. Replaced by uhppoted.v_door_firstcard.
 drop view if exists uhppoted.v_firstcard cascade;
 CREATE OR REPLACE VIEW uhppoted.v_firstcard AS 
 	SELECT controller_serial_no as controller_id, 

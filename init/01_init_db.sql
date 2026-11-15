@@ -4,6 +4,7 @@
 -- Create Schemas
 CREATE SCHEMA IF NOT EXISTS key_fobs;
 CREATE SCHEMA IF NOT EXISTS door_controller;
+-- DEPRECATED: Schema 'dataload' is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 CREATE SCHEMA IF NOT EXISTS dataload;
 CREATE SCHEMA IF NOT EXISTS webgui;
 
@@ -187,6 +188,7 @@ CREATE TABLE door_controller.door (
 );
 
 -- 15. Create door_controller.system_fobs table
+-- DEPRECATED: Not referenced by Python application components. Retained only for legacy controller fob audits.
 CREATE TABLE door_controller.system_fobs (
     fob_record_id SERIAL PRIMARY KEY,
     fob_id INT NOT NULL,
@@ -208,6 +210,7 @@ CREATE TABLE door_controller.t_keyswipes (
 );
 
 -- 17. Create door_controller.access_list_from_controller table
+-- DEPRECATED: Not referenced by Python application components. Retained for legacy controller ACL audits.
 CREATE TABLE door_controller.access_list_from_controller (
     record_id INT,
     fob_id INT,
@@ -229,6 +232,7 @@ CREATE TABLE door_controller.controller_metrics (
 );
 
 -- 19. Create View key_fobs.vint_acl_data
+-- DEPRECATED: Not referenced by Python application components. Replaced by native time profiles (uhppoted.v_static_timeprofile) and direct SQL queries.
 CREATE OR REPLACE VIEW key_fobs.vint_acl_data AS
 SELECT 
     k.fob_id,
@@ -264,6 +268,7 @@ JOIN key_fobs.keyfobs k ON p.property_id = k.property_id
 JOIN door_controller.door d ON gp.door_id = d.door_id;
 
 -- 20. Create View door_controller.v_keyswipes
+-- DEPRECATED: Not referenced by Python application components. Swipe events are written directly to and queried from door_controller.t_keyswipes.
 CREATE OR REPLACE VIEW door_controller.v_keyswipes AS
 SELECT tks.record_id,
     tks.fob_id,
@@ -282,6 +287,7 @@ WHERE tks.record_id IS NOT NULL
 ORDER BY to_timestamp(tks.swipe_timestamp, 'YYYY-MM-DD HH24:MI:SS'::text) DESC;
 
 -- 21. Create View door_controller.vint_controller_allowed_access
+-- DEPRECATED: Not referenced by Python application components.
 CREATE OR REPLACE VIEW door_controller.vint_controller_allowed_access AS
 WITH contler_allowed_access AS (
     SELECT alfc.fob_id,
@@ -298,6 +304,7 @@ FROM contler_allowed_access caa
 JOIN door_controller.door d ON (d.controller_ip::inet = caa.controller_ip::inet AND d.door_no = caa.door_id);
 
 -- 22. Create View door_controller.vint_system_assigned_fob_compare
+-- DEPRECATED: Not referenced by Python application components.
 CREATE OR REPLACE VIEW door_controller.vint_system_assigned_fob_compare AS
 WITH latest_system_fobs AS (
     SELECT DISTINCT ON (fob_id, controller_ip) fob_id, controller_ip, record_time
@@ -314,6 +321,7 @@ FROM assigned_fobs a
 FULL JOIN latest_system_fobs s ON a.fob_id = s.fob_id;
 
 -- 23. Create View door_controller.vext_system_missing_assigned_fobs
+-- DEPRECATED: Not referenced by Python application components.
 CREATE OR REPLACE VIEW door_controller.vext_system_missing_assigned_fobs AS
 WITH active_controllers AS (
     SELECT DISTINCT controller_ip FROM door_controller.door WHERE controller_ip IS NOT NULL
@@ -331,6 +339,7 @@ LEFT JOIN latest_system_fobs lsf ON (efc.fob_id = lsf.fob_id AND efc.controller_
 WHERE lsf.fob_id IS NULL;
 
 -- 24. Create View door_controller.vext_system_unassigned_fobs
+-- DEPRECATED: Not referenced by Python application components.
 CREATE OR REPLACE VIEW door_controller.vext_system_unassigned_fobs AS
 WITH latest_system_fobs AS (
     SELECT DISTINCT ON (fob_id, controller_ip) fob_id, controller_ip
@@ -343,6 +352,7 @@ LEFT JOIN key_fobs.keyfobs k ON lsf.fob_id = k.fob_id
 WHERE k.fob_id IS NULL;
 
 -- 25. Create Function key_fobs.f_get_acl_changes
+-- DEPRECATED: Not referenced by Python application components. Incremental change synchronization is handled via uhppoted_updates triggers and card_sync_queue.
 DROP FUNCTION IF EXISTS key_fobs.f_get_acl_changes(TIMESTAMP, TIMESTAMP);
 CREATE OR REPLACE FUNCTION key_fobs.f_get_acl_changes(
     check_now TIMESTAMP, 

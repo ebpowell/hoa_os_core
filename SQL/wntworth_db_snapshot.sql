@@ -18,6 +18,7 @@ SET check_function_bodies = false;
 SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
+-- DEPRECATED: Schema 'dataload' is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: dataload; Type: SCHEMA; Schema: -; Owner: wentworth_user
@@ -36,6 +37,7 @@ CREATE SCHEMA door_controller;
 
 
 ALTER SCHEMA door_controller OWNER TO wentworth_user;
+-- DEPRECATED: Schema 'finances' is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: finances; Type: SCHEMA; Schema: -; Owner: wentworth_user
@@ -54,6 +56,7 @@ CREATE SCHEMA key_fobs;
 
 
 ALTER SCHEMA key_fobs OWNER TO wentworth_user;
+-- DEPRECATED: Schema 'pool_monitor' is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: pool_monitor; Type: SCHEMA; Schema: -; Owner: wentworth_user
@@ -63,6 +66,7 @@ CREATE SCHEMA pool_monitor;
 
 
 ALTER SCHEMA pool_monitor OWNER TO wentworth_user;
+-- DEPRECATED: Schema 'webpage' is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: webpage; Type: SCHEMA; Schema: -; Owner: wentworth_user
@@ -86,6 +90,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 
 COMMENT ON EXTENSION pgcrypto IS 'cryptographic functions';
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: f_get_acl_changes(timestamp without time zone, timestamp without time zone); Type: FUNCTION; Schema: key_fobs; Owner: wentworth_user
@@ -162,6 +167,7 @@ ALTER FUNCTION key_fobs.f_get_permissions(p_fob_id integer, p_controller_ip cidr
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+-- DEPRECATED: Schema dataload is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: access_list_from_controller_slop; Type: TABLE; Schema: dataload; Owner: wentworth_user
@@ -179,6 +185,7 @@ CREATE TABLE dataload.access_list_from_controller_slop (
 
 
 ALTER TABLE dataload.access_list_from_controller_slop OWNER TO wentworth_user;
+-- DEPRECATED: Schema dataload is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: fobs_slop; Type: TABLE; Schema: dataload; Owner: wentworth_user
@@ -193,6 +200,7 @@ CREATE TABLE dataload.fobs_slop (
 
 
 ALTER TABLE dataload.fobs_slop OWNER TO wentworth_user;
+-- DEPRECATED: Schema dataload is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: fobs_slop_record_id_seq; Type: SEQUENCE; Schema: dataload; Owner: wentworth_user
@@ -208,6 +216,7 @@ CREATE SEQUENCE dataload.fobs_slop_record_id_seq
 
 
 ALTER SEQUENCE dataload.fobs_slop_record_id_seq OWNER TO wentworth_user;
+-- DEPRECATED: Schema dataload is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: fobs_slop_record_id_seq; Type: SEQUENCE OWNED BY; Schema: dataload; Owner: wentworth_user
@@ -215,6 +224,7 @@ ALTER SEQUENCE dataload.fobs_slop_record_id_seq OWNER TO wentworth_user;
 
 ALTER SEQUENCE dataload.fobs_slop_record_id_seq OWNED BY dataload.fobs_slop.record_id;
 
+-- DEPRECATED: Schema dataload is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: t_keyswipes_slop; Type: TABLE; Schema: dataload; Owner: wentworth_user
@@ -246,6 +256,7 @@ CREATE TABLE door_controller.door (
 
 
 ALTER TABLE door_controller.door OWNER TO wentworth_user;
+-- DEPRECATED: Schema dataload is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: v_fob_slop_append; Type: VIEW; Schema: dataload; Owner: wentworth_user
@@ -261,6 +272,7 @@ CREATE VIEW dataload.v_fob_slop_append AS
 
 
 ALTER VIEW dataload.v_fob_slop_append OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: access_list_from_controller; Type: TABLE; Schema: door_controller; Owner: wentworth_user
@@ -300,6 +312,7 @@ ALTER SEQUENCE door_controller.access_list_from_controller_acl_record_id_seq OWN
 
 ALTER SEQUENCE door_controller.access_list_from_controller_acl_record_id_seq OWNED BY door_controller.access_list_from_controller.acl_record_id;
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: system_fobs; Type: TABLE; Schema: door_controller; Owner: wentworth_user
@@ -355,6 +368,7 @@ CREATE TABLE door_controller.t_keyswipes (
 
 
 ALTER TABLE door_controller.t_keyswipes OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_keyswipes; Type: VIEW; Schema: door_controller; Owner: wentworth_user
@@ -461,6 +475,7 @@ CREATE TABLE key_fobs.property_group_permissions (
 
 
 ALTER TABLE key_fobs.property_group_permissions OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_2025_fob_list; Type: VIEW; Schema: key_fobs; Owner: wentworth_user
@@ -482,6 +497,7 @@ CREATE VIEW key_fobs.v_2025_fob_list AS
 
 
 ALTER VIEW key_fobs.v_2025_fob_list OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_pool_annual_family_usage; Type: VIEW; Schema: door_controller; Owner: wentworth_user
@@ -514,6 +530,7 @@ CREATE VIEW door_controller.v_pool_annual_family_usage AS
 
 
 ALTER VIEW door_controller.v_pool_annual_family_usage OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_pool_daily_usage; Type: VIEW; Schema: door_controller; Owner: wentworth_user
@@ -529,6 +546,7 @@ CREATE VIEW door_controller.v_pool_daily_usage AS
 
 
 ALTER VIEW door_controller.v_pool_daily_usage OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_pool_usage; Type: VIEW; Schema: door_controller; Owner: wentworth_user
@@ -580,6 +598,7 @@ UNION
 
 
 ALTER VIEW door_controller.v_pool_usage OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_pool_usage_sats; Type: VIEW; Schema: door_controller; Owner: wentworth_user
@@ -628,6 +647,7 @@ CREATE VIEW door_controller.v_pool_usage_sats AS
 
 
 ALTER VIEW door_controller.v_pool_usage_sats OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_tannis_court_usage; Type: VIEW; Schema: door_controller; Owner: wentworth_user
@@ -679,6 +699,7 @@ UNION
 
 
 ALTER VIEW door_controller.v_tannis_court_usage OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_tennis_annual_family_usage; Type: VIEW; Schema: door_controller; Owner: wentworth_user
@@ -711,6 +732,7 @@ CREATE VIEW door_controller.v_tennis_annual_family_usage AS
 
 
 ALTER VIEW door_controller.v_tennis_annual_family_usage OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_tenniscourt_daily_usage; Type: VIEW; Schema: door_controller; Owner: wentworth_user
@@ -726,6 +748,7 @@ CREATE VIEW door_controller.v_tenniscourt_daily_usage AS
 
 
 ALTER VIEW door_controller.v_tenniscourt_daily_usage OWNER TO wentworth_user;
+-- DEPRECATED: Schema finances is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: budget_categories_values_hist; Type: TABLE; Schema: finances; Owner: wentworth_user
@@ -740,6 +763,7 @@ CREATE TABLE finances.budget_categories_values_hist (
 
 
 ALTER TABLE finances.budget_categories_values_hist OWNER TO wentworth_user;
+-- DEPRECATED: Schema finances is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: budget_categories_values_hist_record_id_seq; Type: SEQUENCE; Schema: finances; Owner: wentworth_user
@@ -755,6 +779,7 @@ CREATE SEQUENCE finances.budget_categories_values_hist_record_id_seq
 
 
 ALTER SEQUENCE finances.budget_categories_values_hist_record_id_seq OWNER TO wentworth_user;
+-- DEPRECATED: Schema finances is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: budget_categories_values_hist_record_id_seq; Type: SEQUENCE OWNED BY; Schema: finances; Owner: wentworth_user
@@ -873,6 +898,7 @@ ALTER SEQUENCE key_fobs.users_user_id_seq OWNER TO wentworth_user;
 
 ALTER SEQUENCE key_fobs.users_user_id_seq OWNED BY key_fobs.users.user_id;
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_2025_homeowner_fob_list; Type: VIEW; Schema: key_fobs; Owner: wentworth_user
@@ -894,6 +920,7 @@ CREATE VIEW key_fobs.v_2025_homeowner_fob_list AS
 
 
 ALTER VIEW key_fobs.v_2025_homeowner_fob_list OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_group_permissions; Type: VIEW; Schema: key_fobs; Owner: wentworth_user
@@ -913,6 +940,7 @@ CREATE VIEW key_fobs.v_group_permissions AS
 
 
 ALTER VIEW key_fobs.v_group_permissions OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_special_access_fobs; Type: VIEW; Schema: key_fobs; Owner: wentworth_user
@@ -932,6 +960,7 @@ CREATE VIEW key_fobs.v_special_access_fobs AS
 
 
 ALTER VIEW key_fobs.v_special_access_fobs OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_system_fobids_to_remove; Type: VIEW; Schema: key_fobs; Owner: wentworth_user
@@ -949,6 +978,7 @@ CREATE VIEW key_fobs.v_system_fobids_to_remove AS
 
 
 ALTER VIEW key_fobs.v_system_fobids_to_remove OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: pool_monitors; Type: TABLE; Schema: pool_monitor; Owner: wentworth_user
@@ -963,6 +993,7 @@ CREATE TABLE pool_monitor.pool_monitors (
 
 
 ALTER TABLE pool_monitor.pool_monitors OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: newtable_monitor_id_seq; Type: SEQUENCE; Schema: pool_monitor; Owner: wentworth_user
@@ -978,6 +1009,7 @@ CREATE SEQUENCE pool_monitor.newtable_monitor_id_seq
 
 
 ALTER SEQUENCE pool_monitor.newtable_monitor_id_seq OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: newtable_monitor_id_seq; Type: SEQUENCE OWNED BY; Schema: pool_monitor; Owner: wentworth_user
@@ -985,6 +1017,7 @@ ALTER SEQUENCE pool_monitor.newtable_monitor_id_seq OWNER TO wentworth_user;
 
 ALTER SEQUENCE pool_monitor.newtable_monitor_id_seq OWNED BY pool_monitor.pool_monitors.monitor_id;
 
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: payroll_date; Type: TABLE; Schema: pool_monitor; Owner: wentworth_user
@@ -997,6 +1030,7 @@ CREATE TABLE pool_monitor.payroll_date (
 
 
 ALTER TABLE pool_monitor.payroll_date OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: payroll_date_pr_date_id_seq; Type: SEQUENCE; Schema: pool_monitor; Owner: wentworth_user
@@ -1012,6 +1046,7 @@ CREATE SEQUENCE pool_monitor.payroll_date_pr_date_id_seq
 
 
 ALTER SEQUENCE pool_monitor.payroll_date_pr_date_id_seq OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: payroll_date_pr_date_id_seq; Type: SEQUENCE OWNED BY; Schema: pool_monitor; Owner: wentworth_user
@@ -1019,6 +1054,7 @@ ALTER SEQUENCE pool_monitor.payroll_date_pr_date_id_seq OWNER TO wentworth_user;
 
 ALTER SEQUENCE pool_monitor.payroll_date_pr_date_id_seq OWNED BY pool_monitor.payroll_date.pr_date_id;
 
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: pool_monitor_schedule; Type: TABLE; Schema: pool_monitor; Owner: wentworth_user
@@ -1031,6 +1067,7 @@ CREATE TABLE pool_monitor.pool_monitor_schedule (
 
 
 ALTER TABLE pool_monitor.pool_monitor_schedule OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: v_monitor_fobs; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
@@ -1045,6 +1082,7 @@ CREATE VIEW pool_monitor.v_monitor_fobs AS
 
 
 ALTER VIEW pool_monitor.v_monitor_fobs OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: v_fob_schedule; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
@@ -1060,6 +1098,7 @@ CREATE VIEW pool_monitor.v_fob_schedule AS
 
 
 ALTER VIEW pool_monitor.v_fob_schedule OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: v_pool_duty; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
@@ -1083,6 +1122,7 @@ CREATE VIEW pool_monitor.v_pool_duty AS
 
 
 ALTER VIEW pool_monitor.v_pool_duty OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: v_missed_days; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
@@ -1097,6 +1137,7 @@ CREATE VIEW pool_monitor.v_missed_days AS
 
 
 ALTER VIEW pool_monitor.v_missed_days OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: v_payroll; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
@@ -1112,6 +1153,7 @@ CREATE VIEW pool_monitor.v_payroll AS
 
 
 ALTER VIEW pool_monitor.v_payroll OWNER TO wentworth_user;
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: v_payroll_checksum; Type: VIEW; Schema: pool_monitor; Owner: wentworth_user
@@ -1125,6 +1167,7 @@ CREATE VIEW pool_monitor.v_payroll_checksum AS
 
 
 ALTER VIEW pool_monitor.v_payroll_checksum OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: pool_events; Type: TABLE; Schema: public; Owner: wentworth_user
@@ -1160,6 +1203,7 @@ ALTER SEQUENCE public.pool_events_eventid_seq OWNER TO wentworth_user;
 
 ALTER SEQUENCE public.pool_events_eventid_seq OWNED BY public.pool_events.eventid;
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_system_assigned_fob_compare; Type: VIEW; Schema: public; Owner: wentworth_user
@@ -1181,6 +1225,7 @@ CREATE VIEW public.v_system_assigned_fob_compare AS
 
 
 ALTER VIEW public.v_system_assigned_fob_compare OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_error_fobid_on_single_controller; Type: VIEW; Schema: public; Owner: wentworth_user
@@ -1199,6 +1244,7 @@ CREATE VIEW public.v_error_fobid_on_single_controller AS
 
 
 ALTER VIEW public.v_error_fobid_on_single_controller OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_error_detail_fobid_single_controller; Type: VIEW; Schema: public; Owner: wentworth_user
@@ -1214,6 +1260,7 @@ CREATE VIEW public.v_error_detail_fobid_single_controller AS
 
 
 ALTER VIEW public.v_error_detail_fobid_single_controller OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_fob_ids_to_remove; Type: VIEW; Schema: public; Owner: wentworth_user
@@ -1235,6 +1282,7 @@ CREATE VIEW public.v_fob_ids_to_remove AS
 
 
 ALTER VIEW public.v_fob_ids_to_remove OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_fobcount_comparison; Type: VIEW; Schema: public; Owner: wentworth_user
@@ -1254,6 +1302,7 @@ CREATE VIEW public.v_fobcount_comparison AS
 
 
 ALTER VIEW public.v_fobcount_comparison OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_pool_event_attendance; Type: VIEW; Schema: public; Owner: wentworth_user
@@ -1277,6 +1326,7 @@ CREATE VIEW public.v_pool_event_attendance AS
 
 
 ALTER VIEW public.v_pool_event_attendance OWNER TO wentworth_user;
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: v_system_missing_assigned_fobs; Type: VIEW; Schema: public; Owner: wentworth_user
@@ -1291,6 +1341,7 @@ CREATE VIEW public.v_system_missing_assigned_fobs AS
 
 
 ALTER VIEW public.v_system_missing_assigned_fobs OWNER TO wentworth_user;
+-- DEPRECATED: Schema webpage is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: members; Type: TABLE; Schema: webpage; Owner: wentworth_user
@@ -1305,6 +1356,7 @@ CREATE TABLE webpage.members (
 
 
 ALTER TABLE webpage.members OWNER TO wentworth_user;
+-- DEPRECATED: Schema webpage is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: online_payments; Type: TABLE; Schema: webpage; Owner: wentworth_user
@@ -1318,6 +1370,7 @@ CREATE TABLE webpage.online_payments (
 
 
 ALTER TABLE webpage.online_payments OWNER TO wentworth_user;
+-- DEPRECATED: Schema webpage is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: page_details; Type: TABLE; Schema: webpage; Owner: wentworth_user
@@ -1334,6 +1387,7 @@ CREATE TABLE webpage.page_details (
 
 
 ALTER TABLE webpage.page_details OWNER TO wentworth_user;
+-- DEPRECATED: Schema webpage is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: page_details_pd_id_seq; Type: SEQUENCE; Schema: webpage; Owner: wentworth_user
@@ -1349,6 +1403,7 @@ CREATE SEQUENCE webpage.page_details_pd_id_seq
 
 
 ALTER SEQUENCE webpage.page_details_pd_id_seq OWNER TO wentworth_user;
+-- DEPRECATED: Schema webpage is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: page_details_pd_id_seq; Type: SEQUENCE OWNED BY; Schema: webpage; Owner: wentworth_user
@@ -1356,6 +1411,7 @@ ALTER SEQUENCE webpage.page_details_pd_id_seq OWNER TO wentworth_user;
 
 ALTER SEQUENCE webpage.page_details_pd_id_seq OWNED BY webpage.page_details.pd_id;
 
+-- DEPRECATED: Schema webpage is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: page_hits; Type: TABLE; Schema: webpage; Owner: wentworth_user
@@ -1371,6 +1427,7 @@ CREATE TABLE webpage.page_hits (
 
 
 ALTER TABLE webpage.page_hits OWNER TO wentworth_user;
+-- DEPRECATED: Schema dataload is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: fobs_slop record_id; Type: DEFAULT; Schema: dataload; Owner: wentworth_user
@@ -1378,6 +1435,7 @@ ALTER TABLE webpage.page_hits OWNER TO wentworth_user;
 
 ALTER TABLE ONLY dataload.fobs_slop ALTER COLUMN record_id SET DEFAULT nextval('dataload.fobs_slop_record_id_seq'::regclass);
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: access_list_from_controller acl_record_id; Type: DEFAULT; Schema: door_controller; Owner: wentworth_user
@@ -1385,6 +1443,7 @@ ALTER TABLE ONLY dataload.fobs_slop ALTER COLUMN record_id SET DEFAULT nextval('
 
 ALTER TABLE ONLY door_controller.access_list_from_controller ALTER COLUMN acl_record_id SET DEFAULT nextval('door_controller.access_list_from_controller_acl_record_id_seq'::regclass);
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: system_fobs fob_record_id; Type: DEFAULT; Schema: door_controller; Owner: wentworth_user
@@ -1392,6 +1451,7 @@ ALTER TABLE ONLY door_controller.access_list_from_controller ALTER COLUMN acl_re
 
 ALTER TABLE ONLY door_controller.system_fobs ALTER COLUMN fob_record_id SET DEFAULT nextval('door_controller.fobs_record_id_seq'::regclass);
 
+-- DEPRECATED: Schema finances is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: budget_categories_values_hist record_id; Type: DEFAULT; Schema: finances; Owner: wentworth_user
@@ -1420,6 +1480,7 @@ ALTER TABLE ONLY key_fobs.fob_replacements ALTER COLUMN replacement_id SET DEFAU
 
 ALTER TABLE ONLY key_fobs.users ALTER COLUMN user_id SET DEFAULT nextval('key_fobs.users_user_id_seq'::regclass);
 
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: payroll_date pr_date_id; Type: DEFAULT; Schema: pool_monitor; Owner: wentworth_user
@@ -1427,6 +1488,7 @@ ALTER TABLE ONLY key_fobs.users ALTER COLUMN user_id SET DEFAULT nextval('key_fo
 
 ALTER TABLE ONLY pool_monitor.payroll_date ALTER COLUMN pr_date_id SET DEFAULT nextval('pool_monitor.payroll_date_pr_date_id_seq'::regclass);
 
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: pool_monitors monitor_id; Type: DEFAULT; Schema: pool_monitor; Owner: wentworth_user
@@ -1434,6 +1496,7 @@ ALTER TABLE ONLY pool_monitor.payroll_date ALTER COLUMN pr_date_id SET DEFAULT n
 
 ALTER TABLE ONLY pool_monitor.pool_monitors ALTER COLUMN monitor_id SET DEFAULT nextval('pool_monitor.newtable_monitor_id_seq'::regclass);
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: pool_events eventid; Type: DEFAULT; Schema: public; Owner: wentworth_user
@@ -1441,6 +1504,7 @@ ALTER TABLE ONLY pool_monitor.pool_monitors ALTER COLUMN monitor_id SET DEFAULT 
 
 ALTER TABLE ONLY public.pool_events ALTER COLUMN eventid SET DEFAULT nextval('public.pool_events_eventid_seq'::regclass);
 
+-- DEPRECATED: Schema webpage is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: page_details pd_id; Type: DEFAULT; Schema: webpage; Owner: wentworth_user
@@ -62447,6 +62511,7 @@ Board	98	71s	28%	2025-04-20
 Home	2948	30s	20%	2025-04-20
 \.
 
+-- DEPRECATED: Schema dataload is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: fobs_slop_record_id_seq; Type: SEQUENCE SET; Schema: dataload; Owner: wentworth_user
@@ -62468,6 +62533,7 @@ SELECT pg_catalog.setval('door_controller.access_list_from_controller_acl_record
 
 SELECT pg_catalog.setval('door_controller.fobs_record_id_seq', 4983, true);
 
+-- DEPRECATED: Schema finances is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: budget_categories_values_hist_record_id_seq; Type: SEQUENCE SET; Schema: finances; Owner: wentworth_user
@@ -62496,6 +62562,7 @@ SELECT pg_catalog.setval('key_fobs.fob_replacements_replacement_id_seq', 1, fals
 
 SELECT pg_catalog.setval('key_fobs.users_user_id_seq', 2, true);
 
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: newtable_monitor_id_seq; Type: SEQUENCE SET; Schema: pool_monitor; Owner: wentworth_user
@@ -62503,6 +62570,7 @@ SELECT pg_catalog.setval('key_fobs.users_user_id_seq', 2, true);
 
 SELECT pg_catalog.setval('pool_monitor.newtable_monitor_id_seq', 9, true);
 
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: payroll_date_pr_date_id_seq; Type: SEQUENCE SET; Schema: pool_monitor; Owner: wentworth_user
@@ -62517,6 +62585,7 @@ SELECT pg_catalog.setval('pool_monitor.payroll_date_pr_date_id_seq', 6, true);
 
 SELECT pg_catalog.setval('public.pool_events_eventid_seq', 3, true);
 
+-- DEPRECATED: Schema webpage is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: page_details_pd_id_seq; Type: SEQUENCE SET; Schema: webpage; Owner: wentworth_user
@@ -62524,6 +62593,7 @@ SELECT pg_catalog.setval('public.pool_events_eventid_seq', 3, true);
 
 SELECT pg_catalog.setval('webpage.page_details_pd_id_seq', 1, false);
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: access_list_from_controller access_list_from_controller_pk; Type: CONSTRAINT; Schema: door_controller; Owner: wentworth_user
@@ -62532,6 +62602,7 @@ SELECT pg_catalog.setval('webpage.page_details_pd_id_seq', 1, false);
 ALTER TABLE ONLY door_controller.access_list_from_controller
     ADD CONSTRAINT access_list_from_controller_pk PRIMARY KEY (acl_record_id);
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: system_fobs fobs_pk; Type: CONSTRAINT; Schema: door_controller; Owner: wentworth_user
@@ -62540,6 +62611,7 @@ ALTER TABLE ONLY door_controller.access_list_from_controller
 ALTER TABLE ONLY door_controller.system_fobs
     ADD CONSTRAINT fobs_pk PRIMARY KEY (fob_record_id);
 
+-- DEPRECATED: Schema finances is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: budget_categories_values_hist budget_categories_values_hist_pk; Type: CONSTRAINT; Schema: finances; Owner: wentworth_user
@@ -62628,6 +62700,7 @@ ALTER TABLE ONLY key_fobs.users
 ALTER TABLE ONLY key_fobs.users
     ADD CONSTRAINT users_username_key UNIQUE (username);
 
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: pool_monitors newtable_pk; Type: CONSTRAINT; Schema: pool_monitor; Owner: wentworth_user
@@ -62636,6 +62709,7 @@ ALTER TABLE ONLY key_fobs.users
 ALTER TABLE ONLY pool_monitor.pool_monitors
     ADD CONSTRAINT newtable_pk PRIMARY KEY (monitor_id);
 
+-- DEPRECATED: Schema pool_monitor is deprecated and removed from wentworth_db_schema.sql; not called by Python code.
 
 --
 -- Name: payroll_date payroll_date_pk; Type: CONSTRAINT; Schema: pool_monitor; Owner: wentworth_user
@@ -62644,6 +62718,7 @@ ALTER TABLE ONLY pool_monitor.pool_monitors
 ALTER TABLE ONLY pool_monitor.payroll_date
     ADD CONSTRAINT payroll_date_pk PRIMARY KEY (pr_date_id);
 
+-- DEPRECATED: Not referenced by Python application components.
 
 --
 -- Name: pool_events newtable_pk; Type: CONSTRAINT; Schema: public; Owner: wentworth_user
