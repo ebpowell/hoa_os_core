@@ -16,7 +16,8 @@ setup(
             'sync_controller=HOA_OS_Application.update_access_v2:main',
             'update_access=HOA_OS_Application.update_access_v2:main',
             'deploy_triggers=HOA_OS_Application.deploy_triggers:main',
-            'collect_metrics=HOA_OS_Application.collect_metrics:main'
+            'collect_metrics=HOA_OS_Application.collect_metrics:main',
+            'double_swipe_lock=HOA_OS_Application.double_swipe_lock:main'
         ]
     },
     package_data={

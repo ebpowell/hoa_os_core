@@ -140,6 +140,10 @@ Deployed onsite via [docker-compose.edge.yaml](file:///home/ebpowell/GIT_REPO/HO
   - Binds to UDP port `60001` to capture broadcast event notifications dispatched by UHPPOTE boards.
   - Decodes binary event packets into controller serial number, card number, door ID, granted/denied status, and timestamp.
   - Immediately persists swipe logs into `door_controller.t_keyswipes` in PostgreSQL.
+  - **Double-Swipe & Early-Close Lock Detection ([HOA_OS_Application/double_swipe_lock.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/double_swipe_lock.py))**:
+    - Automatically monitors swipes for early-close gestures during active events / reservations when doors are set to `NORMALLY_OPEN` (mode 1).
+    - If an authorized resident double-swipes on the door within 5 seconds (or a designated manager card swipes once), the system immediately issues a `set_door_control` command resetting the door to `CONTROLLED` mode (mode 3), engaging the physical lock.
+    - All lock executions are recorded in `key_fobs.audit_logs`.
 - **Edge Unlock API ([HOA_OS_Application/edge_api.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/edge_api.py))**:
   - Production-ready Waitress WSGI HTTP server listening on port `5001`.
   - Accepts authenticated unlock commands from `hoa-os-web` and executes `uhppote.open_door` directly over local UDP.
@@ -247,6 +251,10 @@ ssl:
 | `GOOGLE_SERVICE_ACCOUNT_FILE`| Path to Google Cloud service account JSON credentials | `config/service_account.json` |
 | `CALENDAR_ID` | Google Calendar identifier | `primary` or calendar email |
 | `GCAL_TIMEZONE` | Timezone for calendar synchronization | `America/New_York` |
+| `DOUBLE_SWIPE_ENABLED` | Enable double-swipe and early-close lock monitoring | `true` |
+| `DOUBLE_SWIPE_WINDOW` | Time window in seconds to detect consecutive swipes | `5.0` |
+| `DOUBLE_SWIPE_COOLDOWN`| Cooldown in seconds before another lock on the same door | `5.0` |
+| `DOUBLE_SWIPE_MANAGER_CARDS`| Comma-separated card numbers for instant early close | `999999` |
 | `TZ` | System timezone for all containers | `America/New_York` |
 
 ---
@@ -295,6 +303,9 @@ python3 -m HOA_OS_Application.watcher
 
 # Run real-time swipe event listener independently (UDP 60001)
 python3 -m HOA_OS_Application.realtime_swipe_listener
+
+# Standalone double-swipe & early-close lock utility
+python3 -m HOA_OS_Application.double_swipe_lock --controller <controller_sn> --door 1 --lock
 
 # Query cards stored in controller non-volatile memory
 python3 -m HOA_OS_Application.query_controller_cards <controller_serial_no>

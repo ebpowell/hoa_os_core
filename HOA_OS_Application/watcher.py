@@ -2,7 +2,11 @@ import asyncio
 import json
 from typing import List, Optional
 from datetime import datetime
-from psycopg2 import connect, sql
+try:
+    from psycopg2 import connect, sql
+except ImportError:
+    connect = None
+    sql = None
 from HOA_OS_Application.lib.DoorControllerAdapter import UhppoteRestProvider
 from HOA_OS_Application.lib.base import DoorAccessCard, u as uhppote_client
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error, log_warning

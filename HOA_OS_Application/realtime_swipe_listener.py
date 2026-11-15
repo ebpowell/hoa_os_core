@@ -18,10 +18,15 @@ from datetime import datetime
 from ipaddress import IPv4Address
 from typing import Dict, Optional
 
-from psycopg2 import connect, sql
+try:
+    from psycopg2 import connect, sql
+except ImportError:
+    connect = None
+    sql = None
 from uhppoted import uhppote
 
 from HOA_OS_Application.lib.utils import load_config, log_error, log_info, log_warning
+from HOA_OS_Application.double_swipe_lock import DoubleSwipeLock
 
 
 class SwipeListener:
@@ -48,6 +53,13 @@ class SwipeListener:
         self.controller_ips: Dict[int, str] = {}
         self.db_conn = None
         self._init_db()
+
+        # Initialize double-swipe and early-close lock handler
+        self.double_swipe_lock = DoubleSwipeLock(
+            uhppote_client=self.u,
+            connect_string=self.connect_string,
+            controller_ips=self.controller_ips,
+        )
 
     def _init_db(self):
         """Initializes database connection and loads controller details."""
@@ -89,6 +101,8 @@ class SwipeListener:
                 for serial, ip in rows:
                     if serial:
                         self.controller_ips[int(serial)] = str(ip).replace("/32", "")
+            if hasattr(self, 'double_swipe_lock') and self.double_swipe_lock:
+                self.double_swipe_lock.controller_ips = self.controller_ips
             log_info(f"Loaded {len(self.controller_ips)} controller IP mappings from database.")
         except Exception as e:
             log_warning(f"Could not load controller IP mappings from database: {e}")
@@ -166,6 +180,18 @@ class SwipeListener:
                 swipe_timestamp=swipe_ts_str,
                 door_controller_ip=door_controller_url,
             )
+
+            # Evaluate swipe for double-swipe lock or manager early close
+            if getattr(self, "double_swipe_lock", None) and self.double_swipe_lock.enabled:
+                try:
+                    self.double_swipe_lock.handle_swipe(
+                        controller_sn=int(controller_sn),
+                        door_no=int(door_no) if door_no else 1,
+                        card_no=int(card_no),
+                        timestamp=timestamp if isinstance(timestamp, datetime) else None,
+                    )
+                except Exception as ex:
+                    log_error(f"Error handling double-swipe lock: {ex}")
 
         except Exception as e:
             log_error(f"Error processing received event: {e}")

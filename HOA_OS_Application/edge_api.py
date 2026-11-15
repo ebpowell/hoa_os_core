@@ -2,7 +2,10 @@ import hmac
 import os
 
 from flask import Flask, jsonify, request
-from psycopg2 import connect
+try:
+    from psycopg2 import connect
+except ImportError:
+    connect = None
 
 from HOA_OS_Application.lib.utils import load_config, log_error
 from HOA_OS_Application.watcher import unlock_door as uhppoted_unlock

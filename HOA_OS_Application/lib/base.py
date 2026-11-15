@@ -2,8 +2,19 @@ from abc import ABC, abstractmethod
 import os
 from typing import List, Optional
 from datetime import datetime
-from pydantic import BaseModel
-from psycopg2 import connect, sql
+try:
+    from pydantic import BaseModel
+except ImportError:
+    class BaseModel:
+        def __init__(self, **kwargs):
+            for k, v in kwargs.items():
+                setattr(self, k, v)
+
+try:
+    from psycopg2 import connect, sql
+except ImportError:
+    connect = None
+    sql = None
 from uhppoted import uhppote
 from uhppoted.structs import FirstCard, Weekdays
 from .utils import load_config, log_info, log_error, log_warning
