@@ -80,6 +80,28 @@ class Watcher:
 
 
     async def get_changes_since_last_sync(self, controller_id: int) -> List[DoorAccessCard]:
+        # Tier 1: Check uhppoted.uhppoted_updates table for pending changes
+        pending_changes = self.get_pending_tier1_changes(controller_id)
+        for table_change in pending_changes:
+            log_info(f"Controller {controller_id} has pending updates for table: {table_change}")
+            await self.sync_table_change(controller_id, table_change)
+            self.update_synch_record(controller_id, table_change)
+
+        # Tier 2: Examine uhppoted.v_event_timeprofile for upcoming events for the current date
+        if not self.is_tier2_synced_today(controller_id):
+            if self.has_upcoming_events_today(controller_id):
+                log_info(
+                    f"Controller {controller_id} has upcoming Tier 2 events for current date; "
+                    "syncing event_time_profile, door_firstcard, and card"
+                )
+                await self.sync_table_change(controller_id, "event_time_profile")
+                await self.sync_table_change(controller_id, "door_firstcard")
+                await self.sync_table_change(controller_id, "card")
+                self.log_tier2_event_sync(controller_id)
+
+        return []
+
+    def get_pending_tier1_changes(self, controller_id: int) -> List[str]:
         cur = self.db_con.cursor()
         try:
             cur.execute(
@@ -87,78 +109,127 @@ class Watcher:
                 (controller_id,),
             )
             rows = cur.fetchall()
-            for row in rows:
-                log_info(f"Controller {controller_id} has pending updates for table: {row[0]}")
-                table_change = row[0]
-                # if table_change in {"card", "static_time_profile", "event_time_profile", "door_firstcard"}:
-                if table_change == "card":
-                    view_name = "uhppoted.v_card_consolidated"
-                elif table_change == "static_time_profile":
-                    view_name = "uhppoted.v_static_timeprofile"
-                elif table_change == "event_time_profile":
-                    view_name = "uhppoted.v_event_timeprofile"
-                elif table_change == "door_firstcard":
-                    view_name = "uhppoted.v_door_firstcard"
-                else:
-                    log_warning(f"Unknown table_change type: {table_change}")
-                    continue
-                try:
-                    cur.execute(
-                        sql.SQL(
-                            "SELECT uhppoted.v_view_to_json_filtered(%s::regclass, %s, %s)"
-                        ),
-                        (view_name, "controller_id", controller_id),
-                    )
-                    payloads = cur.fetchone()[0]
-                except Exception as e:
-                    log_error(f"Error executing view {view_name} for controller {controller_id}: {e}")
-                    raise e
-                
-                # cur.execute(
-                #     sql.SQL(
-                #         "SELECT uhppoted.v_view_to_json_filtered(%s::regclass, %s, %s)"
-                #     ),
-                #     (view_name, "controller_id", controller_id),
-                # )
-                # payloads = cur.fetchone()[0]
-                if isinstance(payloads, str):
-                    payloads = json.loads(payloads)
-                    log_info(f"Fetched {len(payloads)} payloads for controller {controller_id} / table_change {table_change}")
-
-                if not payloads:
-                    log_info(f"No {table_change} payloads found for controller {controller_id}; marking update as synchronized.")
-                    self.update_synch_record(controller_id, table_change)
-                    continue
-
-                for payload in payloads:
-                    if table_change == "card":
-                        succeeded = await self.u.sync_card_from_json(controller_id, payload)
-                        verified = await self.u.verify_card_state(controller_id, payload)
-                    elif table_change in {"static_time_profile", "event_time_profile"}:
-                        succeeded = await self.u.sync_time_profile_from_json(controller_id, payload)
-                        verified = await self.u.verify_time_profile_state(controller_id, payload)
-                    elif table_change == "door_firstcard":
-                        succeeded = await self.u.sync_door_firstcard_from_json(controller_id, payload)
-                        verified = await self.u.verify_door_firstcard_state(controller_id, payload)
-                    else:
-                        log_warning(f"Unknown table_change type: {table_change}")
-                        continue
-
-                    if succeeded is None or getattr(
-                        succeeded, "stored", getattr(succeeded, "ok", True)
-                    ) is False:
-                        raise RuntimeError(f"Controller {controller_id} rejected {table_change} update")
-                    if not verified:
-                        raise RuntimeError(
-                            f"Controller {controller_id} did not match expected state after {table_change} update"
-                        )
-                self.update_synch_record(controller_id, table_change)
+            return [row[0] for row in rows]
         except Exception as e:
-            log_error(f"Error fetching changes since last sync for controller {controller_id}: {e}")
+            log_error(f"Error fetching pending Tier 1 updates for controller {controller_id}: {e}")
             raise
         finally:
             cur.close()
-        return []
+
+    async def sync_table_change(self, controller_id: int, table_change: str) -> bool:
+        if table_change == "card":
+            view_name = "uhppoted.v_card_consolidated"
+        elif table_change == "static_time_profile":
+            view_name = "uhppoted.v_static_timeprofile"
+        elif table_change == "event_time_profile":
+            view_name = "uhppoted.v_event_timeprofile"
+        elif table_change == "door_firstcard":
+            view_name = "uhppoted.v_door_firstcard"
+        else:
+            log_warning(f"Unknown table_change type: {table_change}")
+            return False
+
+        cur = self.db_con.cursor()
+        try:
+            cur.execute(
+                sql.SQL(
+                    "SELECT uhppoted.v_view_to_json_filtered(%s::regclass, %s, %s)"
+                ),
+                (view_name, "controller_id", controller_id),
+            )
+            raw = cur.fetchone()
+            payloads = raw[0] if raw else None
+        except Exception as e:
+            log_error(f"Error executing view {view_name} for controller {controller_id}: {e}")
+            raise e
+        finally:
+            cur.close()
+
+        if isinstance(payloads, str):
+            payloads = json.loads(payloads)
+            log_info(f"Fetched {len(payloads)} payloads for controller {controller_id} / table_change {table_change}")
+
+        if not payloads:
+            log_info(f"No {table_change} payloads found for controller {controller_id}; marking update as synchronized.")
+            return True
+
+        for payload in payloads:
+            if table_change == "card":
+                succeeded = await self.u.sync_card_from_json(controller_id, payload)
+                verified = await self.u.verify_card_state(controller_id, payload)
+            elif table_change in {"static_time_profile", "event_time_profile"}:
+                succeeded = await self.u.sync_time_profile_from_json(controller_id, payload)
+                verified = await self.u.verify_time_profile_state(controller_id, payload)
+            elif table_change == "door_firstcard":
+                succeeded = await self.u.sync_door_firstcard_from_json(controller_id, payload)
+                verified = await self.u.verify_door_firstcard_state(controller_id, payload)
+            else:
+                log_warning(f"Unknown table_change type: {table_change}")
+                continue
+
+            if succeeded is None or getattr(
+                succeeded, "stored", getattr(succeeded, "ok", True)
+            ) is False:
+                raise RuntimeError(f"Controller {controller_id} rejected {table_change} update")
+            if not verified:
+                raise RuntimeError(
+                    f"Controller {controller_id} did not match expected state after {table_change} update"
+                )
+        return True
+
+    def is_tier2_synced_today(self, controller_id: int) -> bool:
+        cur = self.db_con.cursor()
+        try:
+            cur.execute(
+                sql.SQL(
+                    "SELECT 1 FROM uhppoted.uhppoted_updates "
+                    "WHERE controller_serial_no = %s AND record_date = CURRENT_DATE "
+                    "AND table_change = 'event_time_profile' AND synched = TRUE LIMIT 1"
+                ),
+                (controller_id,),
+            )
+            row = cur.fetchone()
+            return bool(row and row[0])
+        except Exception as e:
+            log_error(f"Error checking Tier 2 sync status for controller {controller_id}: {e}")
+            return False
+        finally:
+            cur.close()
+
+    def has_upcoming_events_today(self, controller_id: int) -> bool:
+        cur = self.db_con.cursor()
+        try:
+            cur.execute(
+                sql.SQL(
+                    "SELECT 1 FROM uhppoted.v_event_timeprofile "
+                    "WHERE controller_id = %s LIMIT 1"
+                ),
+                (controller_id,),
+            )
+            row = cur.fetchone()
+            return bool(row and row[0])
+        except Exception as e:
+            log_error(f"Error checking upcoming events in v_event_timeprofile for controller {controller_id}: {e}")
+            return False
+        finally:
+            cur.close()
+
+    def log_tier2_event_sync(self, controller_id: int):
+        cur = self.db_con.cursor()
+        try:
+            query = sql.SQL(
+                "INSERT INTO uhppoted.uhppoted_updates (record_date, table_change, synched, controller_serial_no) "
+                "VALUES (CURRENT_DATE, %s, TRUE, %s)"
+            )
+            cur.execute(query, ("event_time_profile", controller_id))
+            self.db_con.commit()
+            log_info(f"Recorded Tier 2 event synchronization in uhppoted.uhppoted_updates for controller {controller_id}")
+        except Exception as e:
+            self.db_con.rollback()
+            log_error(f"Error logging Tier 2 event synchronization for controller {controller_id}: {e}")
+            raise
+        finally:
+            cur.close()
 
     def update_synch_record(self, controller_id: int, table_change: str):
         cur = self.db_con.cursor()
