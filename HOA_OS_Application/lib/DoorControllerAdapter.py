@@ -131,7 +131,11 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
             return False
 
         live = self.uhppote_client.get_door_control(controller, door_id)
-        return live is not None and hasattr(live, "button")
+        return live is not None and (
+            hasattr(live, "mode")
+            or getattr(live, "door", None) == door_id
+            or hasattr(live, "button")
+        )
 
     async def sync_card_from_json(
         self, controller: int, json_data: Union[dict, str]
