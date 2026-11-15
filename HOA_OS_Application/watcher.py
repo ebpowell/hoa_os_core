@@ -4,9 +4,16 @@ from typing import List, Optional
 from datetime import datetime
 try:
     from psycopg2 import connect, sql
-except ImportError:
+except (ImportError, Exception):
     connect = None
-    sql = None
+    class _MockSql:
+        @staticmethod
+        def SQL(s):
+            return s
+        @staticmethod
+        def Identifier(s):
+            return s
+    sql = _MockSql()
 from HOA_OS_Application.lib.DoorControllerAdapter import UhppoteRestProvider
 from HOA_OS_Application.lib.base import DoorAccessCard, u as uhppote_client
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error, log_warning
@@ -61,7 +68,9 @@ class Watcher:
     async def sync_controllers(self):
         self.ensure_connection()
         # Refresh controller list on each cycle in case topology changed
-        self.controllers = self.get_controllers_from_db()
+        db_controllers = self.get_controllers_from_db()
+        if db_controllers:
+            self.controllers = db_controllers
         for controller_id in self.controllers:
             log_info(f"Synchronizing controller {controller_id}")
             try:
@@ -117,7 +126,8 @@ class Watcher:
                     log_info(f"Fetched {len(payloads)} payloads for controller {controller_id} / table_change {table_change}")
 
                 if not payloads:
-                    log_warning(f"No {table_change} payloads found for controller {controller_id}; update remains pending.")
+                    log_info(f"No {table_change} payloads found for controller {controller_id}; marking update as synchronized.")
+                    self.update_synch_record(controller_id, table_change)
                     continue
 
                 for payload in payloads:
