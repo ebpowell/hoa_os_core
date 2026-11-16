@@ -1,4 +1,5 @@
 import datetime
+import os
 
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -6,12 +7,19 @@ from werkzeug.security import check_password_hash
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error, extract_cidr
 
 class FobDatabaseManager:
-    def __init__(self, conn_str=None):
+    def __init__(self, conn_str=None, config=None):
+        if config is not None:
+            self.config = config
+        else:
+            try:
+                self.config = load_config()
+            except Exception:
+                self.config = {}
+
         if conn_str:
             self.conn_str = conn_str
         else:
-            config = load_config()
-            self.conn_str = config.get('settings', {}).get('postgres_connect_string')
+            self.conn_str = self.config.get('settings', {}).get('postgres_connect_string')
             if not self.conn_str:
                 raise ValueError("postgres_connect_string not found in config.")
 
@@ -652,7 +660,7 @@ class FobDatabaseManager:
             SELECT config_key, fee_amount
             FROM key_fobs.reservation_fee_config;
         """
-        defaults = {'single_block_fee': 15.00, 'multi_block_fee': 30.00, 'early_setup_fee': 15.00}
+        defaults = {'single_block_fee': 15.00, 'multi_block_fee': 30.00, 'early_setup_fee': 15.00, 'clubhouse_door_id': 3.00}
         try:
             with self._get_connection() as conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -676,6 +684,70 @@ class FobDatabaseManager:
             except Exception as e2:
                 log_info(f"Database: Secondary error fetching fee config: {e2}")
         return defaults
+
+    def get_clubhouse_door_id(self, default=3):
+        """
+        Resolves the door_id for clubhouse reservations.
+        Resolution hierarchy:
+          1. Environment variable CLUBHOUSE_DOOR_ID
+          2. Config file (clubhouse.door_id or settings.clubhouse_door_id)
+          3. Database table key_fobs.reservation_fee_config (config_key = 'clubhouse_door_id')
+          4. Database table door_controller.door (matching clubhouse door description)
+          5. Fallback default parameter (3)
+        """
+        # 1. Environment variable
+        env_val = os.getenv('CLUBHOUSE_DOOR_ID')
+        if env_val:
+            try:
+                return int(env_val)
+            except (ValueError, TypeError):
+                pass
+
+        # 2. Config file
+        if hasattr(self, 'config') and isinstance(self.config, dict):
+            cfg_door = self.config.get('clubhouse', {}).get('door_id')
+            if cfg_door is not None:
+                try:
+                    return int(cfg_door)
+                except (ValueError, TypeError):
+                    pass
+            cfg_door = self.config.get('settings', {}).get('clubhouse_door_id')
+            if cfg_door is not None:
+                try:
+                    return int(cfg_door)
+                except (ValueError, TypeError):
+                    pass
+
+        # 3. Database parameter in key_fobs.reservation_fee_config
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT fee_amount FROM key_fobs.reservation_fee_config WHERE config_key = 'clubhouse_door_id';"
+                    )
+                    row = cur.fetchone()
+                    if row and row[0] is not None:
+                        return int(row[0])
+        except Exception as e:
+            log_info(f"Database: Could not fetch clubhouse_door_id from reservation_fee_config: {e}")
+
+        # 4. Dynamic discovery from door_controller.door
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        SELECT door_id FROM door_controller.door
+                        WHERE LOWER(door_desc) LIKE '%clubhouse%front%' OR LOWER(door_desc) LIKE '%clubhouse door%'
+                        ORDER BY door_id ASC LIMIT 1;
+                    """)
+                    row = cur.fetchone()
+                    if row and row[0] is not None:
+                        return int(row[0])
+        except Exception as e:
+            log_info(f"Database: Could not fetch clubhouse door_id from door_controller.door: {e}")
+
+        # 5. Default fallback
+        return int(default)
 
     def has_reservations_in_previous_24h(self, target_date):
         """
@@ -774,7 +846,7 @@ class FobDatabaseManager:
                         blocks=None, early_setup=False, fee=None,
                         payment_made=False, deposit_on_file=False, agreement_received=False,
                         event_type='Private Event', user_role='ManagementCo',
-                        event_name=None, event_description=None, username='system', door_id=3):
+                        event_name=None, event_description=None, username='system', door_id=None):
         """
         Add a new clubhouse reservation and logs to the user audit logs.
         Calculates pricing dynamically from fee configuration table or event type rules.
@@ -783,7 +855,10 @@ class FobDatabaseManager:
         Enforces administrative role restrictions for HOA Events and BoD conflict displacement precedence.
         Automatically sets deposit_on_file=TRUE if an active deposit exists for property_id.
         """
-        log_info(f"Database: Adding reservation for property_id={property_id} on {reservation_date} (blocks={blocks}, event_type={event_type}, early_setup={early_setup}, role={user_role}, event_name={event_name})")
+        if door_id is None:
+            door_id = self.get_clubhouse_door_id()
+
+        log_info(f"Database: Adding reservation for property_id={property_id} on {reservation_date} (blocks={blocks}, event_type={event_type}, early_setup={early_setup}, role={user_role}, event_name={event_name}, door_id={door_id})")
         
         # Auto-detect if property has an active deposit on file
         if not deposit_on_file and property_id:
@@ -992,11 +1067,14 @@ class FobDatabaseManager:
                                                  payment_made=False, deposit_on_file=False,
                                                  agreement_received=False, event_type='Private Event',
                                                  user_role='ManagementCo', event_name=None,
-                                                 event_description=None, username='system', door_id=3):
+                                                 event_description=None, username='system', door_id=None):
         """
         Adds a reservation for 'Block 3: Evening' (18:00 to 23:00) on the previous day
         for a property address if they have a clubhouse reservation and checked 'Request Early Setup'.
         """
+        if door_id is None:
+            door_id = self.get_clubhouse_door_id()
+
         if isinstance(reservation_date, str):
             res_date_obj = datetime.datetime.strptime(reservation_date, "%Y-%m-%d").date()
         elif isinstance(reservation_date, datetime.datetime):
@@ -1005,7 +1083,7 @@ class FobDatabaseManager:
             res_date_obj = reservation_date
 
         prev_date_obj = res_date_obj - datetime.timedelta(days=1)
-        log_info(f"Database: Adding early setup reservation for Block 3: Evening on previous day {prev_date_obj} for property_id={property_id}")
+        log_info(f"Database: Adding early setup reservation for Block 3: Evening on previous day {prev_date_obj} for property_id={property_id} (door_id={door_id})")
 
         if self.has_reservations_in_previous_24h(res_date_obj):
             raise ValueError("Early set-up is not allowed because another reservation exists in the previous 24 hours.")

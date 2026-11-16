@@ -421,7 +421,9 @@ ON CONFLICT (block_key) DO NOTHING;
 -- Seed Default Fee Config
 INSERT INTO key_fobs.reservation_fee_config (config_key, fee_amount, description) VALUES
 ('single_block_fee', 15.00, 'Fee for reserving a single time block'),
-('multi_block_fee', 30.00, 'Flat rate fee for reserving 2 or 3 time blocks')
+('multi_block_fee', 30.00, 'Flat rate fee for reserving 2 or 3 time blocks'),
+('early_setup_fee', 15.00, 'Fee for early setup on previous evening'),
+('clubhouse_door_id', 3.00, 'Primary door_id for clubhouse reservations')
 ON CONFLICT (config_key) DO NOTHING;
 
 -- Seed Fixed Properties Fact Data
