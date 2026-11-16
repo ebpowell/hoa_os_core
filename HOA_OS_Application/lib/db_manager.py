@@ -774,7 +774,7 @@ class FobDatabaseManager:
                         blocks=None, early_setup=False, fee=None,
                         payment_made=False, deposit_on_file=False, agreement_received=False,
                         event_type='Private Event', user_role='ManagementCo',
-                        event_name=None, event_description=None, username='system'):
+                        event_name=None, event_description=None, username='system', door_id=3):
         """
         Add a new clubhouse reservation and logs to the user audit logs.
         Calculates pricing dynamically from fee configuration table or event type rules.
@@ -953,11 +953,88 @@ class FobDatabaseManager:
                 query = """
                     INSERT INTO key_fobs.clubhouse_reservations 
                         (property_id, reservation_date, from_time, to_time, payment_made, deposit_on_file, agreement_received, fee, early_setup, event_type, reschedule_required, event_name, event_description, door_id)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, %s,3)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, %s, %s)
                     RETURNING reservation_id;
                 """
                 for f_t, t_t in block_tuples:
-                    from_time_val = f_t if f_t else Nonec.fetchone()[0]
+                    from_time_val = f_t if f_t else None
+                    to_time_val = t_t if t_t else None
+                    cur.execute(query, (property_id, reservation_date, from_time_val, to_time_val, payment_made, deposit_on_file, agreement_received, fee_per_block, early_setup, event_type, event_name, event_description, door_id))
+                    res_id = cur.fetchone()[0]
+                    reservation_ids.append(res_id)
+
+                details = f"Reserved clubhouse for '{address}' on {reservation_date} ({num_blocks} block(s), Fee: ${calc_fee:.2f}, Type: {event_type}, Name: {event_name})"
+                self.log_audit_action(cur, username, "Add Clubhouse Reservation", details)
+            conn.commit()
+
+        res_id = reservation_ids[0] if reservation_ids else None
+        if early_setup and res_id:
+            try:
+                self.add_early_setup_previous_day_reservation(
+                    property_id=property_id,
+                    reservation_date=res_date_obj,
+                    payment_made=payment_made,
+                    deposit_on_file=deposit_on_file,
+                    agreement_received=agreement_received,
+                    event_type=event_type,
+                    user_role=user_role,
+                    event_name=event_name,
+                    event_description=event_description,
+                    username=username,
+                    door_id=door_id
+                )
+            except Exception as e:
+                log_error(f"Error creating automatic previous day Block 3 early setup reservation: {e}")
+
+        return res_id, displaced_reservations
+
+    def add_early_setup_previous_day_reservation(self, property_id, reservation_date, 
+                                                 payment_made=False, deposit_on_file=False,
+                                                 agreement_received=False, event_type='Private Event',
+                                                 user_role='ManagementCo', event_name=None,
+                                                 event_description=None, username='system', door_id=3):
+        """
+        Adds a reservation for 'Block 3: Evening' (18:00 to 23:00) on the previous day
+        for a property address if they have a clubhouse reservation and checked 'Request Early Setup'.
+        """
+        if isinstance(reservation_date, str):
+            res_date_obj = datetime.datetime.strptime(reservation_date, "%Y-%m-%d").date()
+        elif isinstance(reservation_date, datetime.datetime):
+            res_date_obj = reservation_date.date()
+        else:
+            res_date_obj = reservation_date
+
+        prev_date_obj = res_date_obj - datetime.timedelta(days=1)
+        log_info(f"Database: Adding early setup reservation for Block 3: Evening on previous day {prev_date_obj} for property_id={property_id}")
+
+        if self.has_reservations_in_previous_24h(res_date_obj):
+            raise ValueError("Early set-up is not allowed because another reservation exists in the previous 24 hours.")
+
+        if not deposit_on_file and property_id:
+            deposit_on_file = self.has_deposit_on_file(property_id)
+
+        active_blocks = self.list_reservation_blocks()
+        block3_info = next((b for b in active_blocks if b.get('block_key') == 'block3'), None)
+        from_time = str(block3_info['start_time']) if block3_info else '18:00:00'
+        to_time = str(block3_info['end_time']) if block3_info else '23:00:00'
+
+        setup_name = f"Early Setup - {event_name}" if event_name else f"Early Setup for Reservation on {res_date_obj}"
+        setup_desc = f"Block 3 Evening Early Setup for event on {res_date_obj}. {event_description or ''}".strip()
+
+        with self._get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT address FROM key_fobs.properties WHERE property_id = %s;", (property_id,))
+                prop_row = cur.fetchone()
+                address = prop_row[0] if prop_row else f"ID {property_id}"
+
+                query = """
+                    INSERT INTO key_fobs.clubhouse_reservations 
+                        (property_id, reservation_date, from_time, to_time, payment_made, deposit_on_file, agreement_received, fee, early_setup, event_type, reschedule_required, event_name, event_description, door_id)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, 0.00, TRUE, %s, FALSE, %s, %s, %s)
+                    RETURNING reservation_id;
+                """
+                cur.execute(query, (property_id, prev_date_obj, from_time, to_time, payment_made, deposit_on_file, agreement_received, event_type, setup_name, setup_desc, door_id))
+                res_id = cur.fetchone()[0]
 
                 details = f"Reserved early setup (Block 3: Evening) for '{address}' on {prev_date_obj} (Main event date: {res_date_obj})"
                 self.log_audit_action(cur, username, "Add Early Setup Reservation", details)
