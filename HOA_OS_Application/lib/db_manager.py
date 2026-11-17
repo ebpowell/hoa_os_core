@@ -7,6 +7,8 @@ from werkzeug.security import check_password_hash
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error, extract_cidr
 
 class FobDatabaseManager:
+    _has_vendor_col = True
+
     def __init__(self, conn_str=None, config=None):
         if config is not None:
             self.config = config
@@ -771,11 +773,51 @@ class FobDatabaseManager:
 
     def list_reservations(self):
         """
-        List all clubhouse reservations, joined with properties and owners.
+        List all clubhouse reservations, joined with properties, owners, and doors.
         Sorted by reservation_date ASC, from_time ASC.
         """
         log_info("Database: Fetching all clubhouse reservations.")
         query = """
+            SELECT 
+                r.reservation_id, r.property_id, r.reservation_date, 
+                r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
+                COALESCE(r.fee, 15.00) AS fee, COALESCE(r.early_setup, FALSE) AS early_setup,
+                COALESCE(r.event_type, 'Private Event') AS event_type,
+                COALESCE(r.reschedule_required, FALSE) AS reschedule_required,
+                r.event_name, r.event_description,
+                r.door_id,
+                d.door_desc,
+                COALESCE(r.vendor_name, r.event_name) AS vendor_name,
+                r.created_at,
+                p.address,
+                CONCAT(o.first_name, ' ', o.last_name) AS owner_name
+            FROM key_fobs.clubhouse_reservations r
+            JOIN key_fobs.properties p ON r.property_id = p.property_id
+            LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
+            LEFT JOIN door_controller.door d ON r.door_id = d.door_id
+            ORDER BY r.reservation_date ASC, r.from_time ASC NULLS FIRST;
+        """
+        fallback_query = """
+            SELECT 
+                r.reservation_id, r.property_id, r.reservation_date, 
+                r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
+                COALESCE(r.fee, 15.00) AS fee, COALESCE(r.early_setup, FALSE) AS early_setup,
+                COALESCE(r.event_type, 'Private Event') AS event_type,
+                COALESCE(r.reschedule_required, FALSE) AS reschedule_required,
+                r.event_name, r.event_description,
+                r.door_id,
+                d.door_desc,
+                r.event_name AS vendor_name,
+                r.created_at,
+                p.address,
+                CONCAT(o.first_name, ' ', o.last_name) AS owner_name
+            FROM key_fobs.clubhouse_reservations r
+            JOIN key_fobs.properties p ON r.property_id = p.property_id
+            LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
+            LEFT JOIN door_controller.door d ON r.door_id = d.door_id
+            ORDER BY r.reservation_date ASC, r.from_time ASC NULLS FIRST;
+        """
+        legacy_query = """
             SELECT 
                 r.reservation_id, r.property_id, r.reservation_date, 
                 r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
@@ -793,8 +835,18 @@ class FobDatabaseManager:
         """
         with self._get_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(query)
-                return cur.fetchall()
+                try:
+                    cur.execute(query)
+                    return cur.fetchall()
+                except Exception:
+                    conn.rollback()
+                    try:
+                        cur.execute(fallback_query)
+                        return cur.fetchall()
+                    except Exception:
+                        conn.rollback()
+                        cur.execute(legacy_query)
+                        return cur.fetchall()
 
     def get_reservation_by_id(self, reservation_id):
         """
@@ -802,6 +854,46 @@ class FobDatabaseManager:
         """
         log_info(f"Database: Fetching reservation ID {reservation_id}.")
         query = """
+            SELECT 
+                r.reservation_id, r.property_id, r.reservation_date, 
+                r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
+                COALESCE(r.fee, 15.00) AS fee, COALESCE(r.early_setup, FALSE) AS early_setup,
+                COALESCE(r.event_type, 'Private Event') AS event_type,
+                COALESCE(r.reschedule_required, FALSE) AS reschedule_required,
+                r.event_name, r.event_description,
+                r.door_id,
+                d.door_desc,
+                COALESCE(r.vendor_name, r.event_name) AS vendor_name,
+                r.created_at,
+                p.address,
+                CONCAT(o.first_name, ' ', o.last_name) AS owner_name
+            FROM key_fobs.clubhouse_reservations r
+            LEFT JOIN key_fobs.properties p ON r.property_id = p.property_id
+            LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
+            LEFT JOIN door_controller.door d ON r.door_id = d.door_id
+            WHERE r.reservation_id = %s;
+        """
+        fallback_query = """
+            SELECT 
+                r.reservation_id, r.property_id, r.reservation_date, 
+                r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
+                COALESCE(r.fee, 15.00) AS fee, COALESCE(r.early_setup, FALSE) AS early_setup,
+                COALESCE(r.event_type, 'Private Event') AS event_type,
+                COALESCE(r.reschedule_required, FALSE) AS reschedule_required,
+                r.event_name, r.event_description,
+                r.door_id,
+                d.door_desc,
+                r.event_name AS vendor_name,
+                r.created_at,
+                p.address,
+                CONCAT(o.first_name, ' ', o.last_name) AS owner_name
+            FROM key_fobs.clubhouse_reservations r
+            LEFT JOIN key_fobs.properties p ON r.property_id = p.property_id
+            LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
+            LEFT JOIN door_controller.door d ON r.door_id = d.door_id
+            WHERE r.reservation_id = %s;
+        """
+        legacy_query = """
             SELECT 
                 r.reservation_id, r.property_id, r.reservation_date, 
                 r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
@@ -819,8 +911,18 @@ class FobDatabaseManager:
         """
         with self._get_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(query, (reservation_id,))
-                return cur.fetchone()
+                try:
+                    cur.execute(query, (reservation_id,))
+                    return cur.fetchone()
+                except Exception:
+                    conn.rollback()
+                    try:
+                        cur.execute(fallback_query, (reservation_id,))
+                        return cur.fetchone()
+                    except Exception:
+                        conn.rollback()
+                        cur.execute(legacy_query, (reservation_id,))
+                        return cur.fetchone()
 
     def has_deposit_on_file(self, property_id):
         """
@@ -846,7 +948,8 @@ class FobDatabaseManager:
                         blocks=None, early_setup=False, fee=None,
                         payment_made=False, deposit_on_file=False, agreement_received=False,
                         event_type='Private Event', user_role='ManagementCo',
-                        event_name=None, event_description=None, username='system', door_id=None):
+                        event_name=None, event_description=None, username='system', door_id=None,
+                        vendor_name=None):
         """
         Add a new clubhouse reservation and logs to the user audit logs.
         Calculates pricing dynamically from fee configuration table or event type rules.
@@ -858,7 +961,7 @@ class FobDatabaseManager:
         if door_id is None:
             door_id = self.get_clubhouse_door_id()
 
-        log_info(f"Database: Adding reservation for property_id={property_id} on {reservation_date} (blocks={blocks}, event_type={event_type}, early_setup={early_setup}, role={user_role}, event_name={event_name}, door_id={door_id})")
+        log_info(f"Database: Adding reservation for property_id={property_id} on {reservation_date} (blocks={blocks}, event_type={event_type}, early_setup={early_setup}, role={user_role}, event_name={event_name}, door_id={door_id}, vendor_name={vendor_name})")
         
         # Auto-detect if property has an active deposit on file
         if not deposit_on_file and property_id:
@@ -932,6 +1035,33 @@ class FobDatabaseManager:
                         block_tuples.append(block_map[b])
             if not block_tuples:
                 block_tuples = [('08:00:00', '23:00:00')]
+        elif event_type == 'Maintenance':
+            early_setup = False
+            calc_fee = 0.00
+            payment_made = False
+            deposit_on_file = False
+            agreement_received = False
+            if not event_name and vendor_name:
+                event_name = f"Maintenance: {vendor_name}"
+            elif not event_name:
+                event_name = "Facility Maintenance"
+            block_tuples = []
+            if from_time or to_time:
+                s_time = str(from_time) if from_time else '08:00:00'
+                e_time = str(to_time) if to_time else '17:00:00'
+                block_tuples.append((s_time, e_time))
+            elif requested_blocks:
+                active_blocks = self.list_reservation_blocks()
+                block_map = {}
+                for b in active_blocks:
+                    s_time = str(b['start_time']) if hasattr(b['start_time'], 'strftime') else str(b['start_time'])
+                    e_time = str(b['end_time']) if hasattr(b['end_time'], 'strftime') else str(b['end_time'])
+                    block_map[b['block_key']] = (s_time, e_time)
+                for b in requested_blocks:
+                    if b in block_map:
+                        block_tuples.append(block_map[b])
+            if not block_tuples:
+                block_tuples = [('08:00:00', '17:00:00')]
         else:
             if early_setup:
                 if self.has_reservations_in_previous_24h(res_date_obj):
@@ -1025,20 +1155,37 @@ class FobDatabaseManager:
                             f"{', '.join(block_names)} on {res_date_obj}."
                         )
 
-                query = """
-                    INSERT INTO key_fobs.clubhouse_reservations 
-                        (property_id, reservation_date, from_time, to_time, payment_made, deposit_on_file, agreement_received, fee, early_setup, event_type, reschedule_required, event_name, event_description, door_id)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, %s, %s)
-                    RETURNING reservation_id;
-                """
+                has_vendor_col = getattr(self, '_has_vendor_col', True)
+
+                if has_vendor_col:
+                    query = """
+                        INSERT INTO key_fobs.clubhouse_reservations 
+                            (property_id, reservation_date, from_time, to_time, payment_made, deposit_on_file, agreement_received, fee, early_setup, event_type, reschedule_required, event_name, event_description, door_id, vendor_name)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, %s, %s, %s)
+                        RETURNING reservation_id;
+                    """
+                else:
+                    query = """
+                        INSERT INTO key_fobs.clubhouse_reservations 
+                            (property_id, reservation_date, from_time, to_time, payment_made, deposit_on_file, agreement_received, fee, early_setup, event_type, reschedule_required, event_name, event_description, door_id)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, %s, %s)
+                        RETURNING reservation_id;
+                    """
+
                 for f_t, t_t in block_tuples:
                     from_time_val = f_t if f_t else None
                     to_time_val = t_t if t_t else None
-                    cur.execute(query, (property_id, reservation_date, from_time_val, to_time_val, payment_made, deposit_on_file, agreement_received, fee_per_block, early_setup, event_type, event_name, event_description, door_id))
+                    if has_vendor_col:
+                        cur.execute(query, (property_id, reservation_date, from_time_val, to_time_val, payment_made, deposit_on_file, agreement_received, fee_per_block, early_setup, event_type, event_name, event_description, door_id, vendor_name))
+                    else:
+                        cur.execute(query, (property_id, reservation_date, from_time_val, to_time_val, payment_made, deposit_on_file, agreement_received, fee_per_block, early_setup, event_type, event_name, event_description, door_id))
                     res_id = cur.fetchone()[0]
                     reservation_ids.append(res_id)
 
-                details = f"Reserved clubhouse for '{address}' on {reservation_date} ({num_blocks} block(s), Fee: ${calc_fee:.2f}, Type: {event_type}, Name: {event_name})"
+                if event_type == 'Maintenance':
+                    details = f"Scheduled Maintenance for '{address}' on {reservation_date} (Vendor: '{vendor_name or event_name}', Door ID: {door_id}, Time: {from_time_val}-{to_time_val})"
+                else:
+                    details = f"Reserved clubhouse for '{address}' on {reservation_date} ({num_blocks} block(s), Fee: ${calc_fee:.2f}, Type: {event_type}, Name: {event_name})"
                 self.log_audit_action(cur, username, "Add Clubhouse Reservation", details)
             conn.commit()
 
@@ -1759,6 +1906,17 @@ class FobDatabaseManager:
         """
         Ensures reservation, deposit, and ledger tables exist in key_fobs schema.
         """
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        ALTER TABLE key_fobs.clubhouse_reservations ADD COLUMN IF NOT EXISTS door_id INT;
+                        ALTER TABLE key_fobs.clubhouse_reservations ADD COLUMN IF NOT EXISTS vendor_name VARCHAR(150);
+                    """)
+                conn.commit()
+        except Exception as e:
+            log_info(f"Database Notice: Could not ensure columns on clubhouse_reservations: {e}")
+
         self._create_ledger_tables()
 
     def _create_ledger_tables(self):

@@ -140,7 +140,7 @@ class GoogleCalendarSync:
         property_id = res.get('property_id')
 
         is_community_or_hoa = (
-            event_type in ('HOA Event', 'Community Event', 'Community Organization', 'Board Meeting')
+            event_type in ('HOA Event', 'Community Event', 'Community Organization', 'Board Meeting', 'Maintenance')
             or (property_id is None and event_type != 'Private Event')
         )
 
@@ -200,8 +200,8 @@ class GoogleCalendarSync:
         start_iso = f"{res_date_str}T{from_time_str}"
         end_iso = f"{res_date_str}T{to_time_str}"
 
-        if event_type in ('HOA Event', 'Community Event'):
-            default_name = 'Board Meeting' if event_type == 'HOA Event' else 'Community Event'
+        if event_type in ('HOA Event', 'Community Event', 'Maintenance'):
+            default_name = 'Facility Maintenance' if event_type == 'Maintenance' else ('Board Meeting' if event_type == 'HOA Event' else 'Community Event')
             summary = f"{event_type}: {event_name or default_name}"
             description = (
                 f"Official {event_type}\n"

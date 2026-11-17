@@ -232,6 +232,10 @@
                                     <div class="cal-event-pill event-hoa">
                                         <strong>HOA: {{ res.event_name or 'Board Event' }}</strong>
                                     </div>
+                                {% elif res.event_type == 'Maintenance' %}
+                                    <div class="cal-event-pill event-maintenance" style="background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24;">
+                                        <strong>Maint: {{ (res.vendor_name or res.event_name or 'Facility')|truncate(12) }}</strong>
+                                    </div>
                                 {% elif res.event_type == 'Community Organization' %}
                                     <div class="cal-event-pill event-community">
                                         <span>Community Event</span>
@@ -283,6 +287,7 @@
                 let html = '<div style="display: flex; flex-direction: column; gap: 0.6rem;">';
                 resList.forEach(res => {
                     const isHoa = res.event_type === 'HOA Event';
+                    const isMaint = res.event_type === 'Maintenance';
                     const isComm = res.event_type === 'Community Organization';
 
                     let timeslotStr = 'Full Day (08:00 – 23:00)';
@@ -290,17 +295,24 @@
                         timeslotStr = `${res.from_time} – ${res.to_time}`;
                     }
 
+                    let titleText = 'Clubhouse Reserved';
+                    if (isHoa) titleText = res.event_name || 'Official HOA Event';
+                    else if (isMaint) titleText = `Maintenance: ${res.vendor_name || res.event_name || 'Facility'}`;
+
+                    let badgeColor = isHoa ? 'background: rgba(168,85,247,0.2); color:#d8b4fe;' : isMaint ? 'background: rgba(245,158,11,0.2); color:#fde047;' : isComm ? 'background: rgba(59,130,246,0.2); color:#93c5fd;' : 'background: rgba(16,185,129,0.2); color:#a7f3d0;';
+
                     html += `
-                        <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--card-border); border-left: 4px solid ${isHoa ? '#c084fc' : isComm ? '#60a5fa' : '#10b981'}; padding: 0.75rem; border-radius: 6px;">
+                        <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--card-border); border-left: 4px solid ${isHoa ? '#c084fc' : isMaint ? '#f59e0b' : isComm ? '#60a5fa' : '#10b981'}; padding: 0.75rem; border-radius: 6px;">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
                                 <strong style="color: var(--text-primary); font-size: 0.9rem;">
-                                    ${isHoa ? (res.event_name || 'Official HOA Event') : 'Clubhouse Reserved'}
+                                    ${titleText}
                                 </strong>
-                                <span style="font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.35rem; border-radius: 4px; ${isHoa ? 'background: rgba(168,85,247,0.2); color:#d8b4fe;' : isComm ? 'background: rgba(59,130,246,0.2); color:#93c5fd;' : 'background: rgba(16,185,129,0.2); color:#a7f3d0;'}">
+                                <span style="font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.35rem; border-radius: 4px; ${badgeColor}">
                                     ${res.event_type}
                                 </span>
                             </div>
-                            ${isHoa && res.event_description ? `<div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.25rem; font-style: italic;">"${res.event_description}"</div>` : ''}
+                            ${isMaint && res.door_desc ? `<div style="font-size: 0.8rem; color: #fbbf24; margin-bottom: 0.25rem;">🚪 Door: ${res.door_desc}</div>` : ''}
+                            ${(isHoa || isMaint) && res.event_description ? `<div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.25rem; font-style: italic;">"${res.event_description}"</div>` : ''}
                             <div style="font-size: 0.78rem; color: var(--text-secondary); margin-top: 0.35rem;">🕒 ${timeslotStr}</div>
                         </div>
                     `;

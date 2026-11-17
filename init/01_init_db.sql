@@ -136,6 +136,8 @@ CREATE TABLE key_fobs.clubhouse_reservations (
     reschedule_required BOOLEAN DEFAULT FALSE,
     event_name VARCHAR(150),
     event_description TEXT,
+    vendor_name VARCHAR(150),
+    door_id INT,
     deposit_added_date DATE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP

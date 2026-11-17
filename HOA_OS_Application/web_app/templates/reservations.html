@@ -178,10 +178,50 @@
                     <select id="event_type" name="event_type" class="form-control" onchange="onEventTypeChange()" required style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem; cursor: pointer;">
                         <option value="Private Event" selected>Private Event</option>
                         <option value="Community Organization">Community Organization</option>
+                        <option value="Maintenance">Maintenance</option>
                         {% if session.get('role', 'ManagementCo')|lower in ['managementco', 'sysadmin', 'secretary', 'management'] %}
                             <option value="HOA Event">HOA Event (BoD / Admin)</option>
                         {% endif %}
                     </select>
+                </div>
+
+                <div class="form-group" id="doorGroup" style="display: none; margin-bottom: 1.25rem;">
+                    <label for="door_id">Door Selection *</label>
+                    <select id="door_id" name="door_id" class="form-control" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem; cursor: pointer;">
+                        {% if doors %}
+                            {% for door in doors %}
+                                <option value="{{ door.door_id }}" {% if default_door_id is defined and door.door_id == default_door_id %}selected{% endif %}>
+                                    {{ door.door_desc }} (Door #{{ door.door_no }})
+                                </option>
+                            {% endfor %}
+                        {% else %}
+                            <option value="3" selected>Clubhouse Door, Front (Door #1)</option>
+                        {% endif %}
+                    </select>
+                </div>
+
+                <div class="form-group" id="vendorGroup" style="display: none; margin-bottom: 1.25rem;">
+                    <label for="vendor_name">Vendor Name *</label>
+                    <input type="text" id="vendor_name" name="vendor_name" placeholder="e.g., Acme Locksmith, Pool Tech Services" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem;">
+                </div>
+
+                <div class="form-group" id="customTimeGroup" style="display: none; margin-bottom: 1.25rem;">
+                    <label style="display: block; margin-bottom: 0.4rem; font-weight: 500;">Maintenance Time Window *</label>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                        <div>
+                            <span style="font-size: 0.8rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem;">Start Time</span>
+                            <input type="time" id="from_time" name="from_time" value="08:00" class="form-control" style="width: 100%; padding: 0.65rem 0.75rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem;">
+                        </div>
+                        <div>
+                            <span style="font-size: 0.8rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem;">End Time</span>
+                            <input type="time" id="to_time" name="to_time" value="12:00" class="form-control" style="width: 100%; padding: 0.65rem 0.75rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem;">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group" id="descriptionGroup" style="display: none; margin-bottom: 1.25rem;">
+                    <label for="event_description">Brief Description</label>
+                    <textarea id="event_description" name="event_description" rows="2" placeholder="e.g., Annual lock inspection and sensor calibration" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem; resize: vertical;"></textarea>
                 </div>
 
                 <div class="form-group">
@@ -281,7 +321,7 @@
                     </label>
                 </div>
 
-                <button type="submit" class="btn btn-primary">Book Reservation</button>
+                <button type="submit" id="submitBtn" class="btn btn-primary">Book Reservation</button>
             </form>
         </div>
     </div>
@@ -336,13 +376,35 @@
                         {% if reservations %}
                             {% for res in reservations %}
                                 <tr>
-                                    <td data-label="Address"><span class="address-badge">{{ res.address }}</span></td>
-                                    <td data-label="Owner Name"><span class="owner-name">{% if res.owner_name %}{{ res.owner_name }}{% else %}<em style="color:var(--text-secondary);">None</em>{% endif %}</span></td>
+                                    <td data-label="Address">
+                                        <span class="address-badge">
+                                            {% if res.event_type == 'Maintenance' %}
+                                                🔧 {{ res.door_desc or res.address or 'Clubhouse Facility' }}
+                                            {% else %}
+                                                {{ res.address }}
+                                            {% endif %}
+                                        </span>
+                                    </td>
+                                    <td data-label="Owner Name">
+                                        <span class="owner-name">
+                                            {% if res.event_type == 'Maintenance' %}
+                                                <strong style="color: #fbbf24;">{{ res.vendor_name or res.event_name or 'Facility Vendor' }}</strong>
+                                            {% elif res.owner_name %}
+                                                {{ res.owner_name }}
+                                            {% else %}
+                                                <em style="color:var(--text-secondary);">None</em>
+                                            {% endif %}
+                                        </span>
+                                    </td>
                                     <td data-label="Date"><strong>{{ res.reservation_date.strftime('%Y-%m-%d') if res.reservation_date.strftime else res.reservation_date }}</strong></td>
                                     <td data-label="Event Type">
                                         {% if res.event_type == 'HOA Event' %}
                                             <span class="badge-warning" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.4); color: #d8b4fe; padding: 0.25rem 0.5rem; border-radius: 6px; font-weight: 600; font-size: 0.8rem;">HOA Event</span>
                                             {% if res.event_name %}<br><small style="color: #d8b4fe; font-weight: 500;">{{ res.event_name }}</small>{% endif %}
+                                        {% elif res.event_type == 'Maintenance' %}
+                                            <span class="badge-warning" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; padding: 0.25rem 0.5rem; border-radius: 6px; font-weight: 600; font-size: 0.8rem;">Maintenance</span>
+                                            {% if res.vendor_name or res.event_name %}<br><small style="color: #fbbf24; font-weight: 500;">{{ res.vendor_name or res.event_name }}</small>{% endif %}
+                                            {% if res.door_desc %}<br><small style="color: var(--text-secondary); font-size: 0.75rem;">🚪 {{ res.door_desc }}</small>{% endif %}
                                         {% elif res.event_type == 'Community Organization' %}
                                             <span class="badge-success" style="background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.4); color: #93c5fd; padding: 0.25rem 0.5rem; border-radius: 6px; font-weight: 600; font-size: 0.8rem;">Community</span>
                                         {% else %}
@@ -363,50 +425,64 @@
                                         {% endif %}
                                     </td>
                                     <td data-label="Fee">
-                                        <strong style="color: #818cf8;">${{ "%.2f"|format((res.fee if res.fee is defined and res.fee is not none else 15.0)|float) }}</strong>
+                                        <strong style="color: #818cf8;">${{ "%.2f"|format((res.fee if res.fee is defined and res.fee is not none else 0.0 if res.event_type in ['HOA Event', 'Maintenance'] else 15.0)|float) }}</strong>
                                     </td>
                                     <td data-label="Early Setup">
-                                        {% if res.early_setup is defined and res.early_setup %}
+                                        {% if res.event_type in ['HOA Event', 'Maintenance'] %}
+                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">N/A</span>
+                                        {% elif res.early_setup is defined and res.early_setup %}
                                             <span class="badge-success">Early Setup</span>
                                         {% else %}
                                             <span style="color: var(--text-secondary); font-size: 0.85rem;">Standard</span>
                                         {% endif %}
                                     </td>
                                     <td data-label="Payment Status">
-                                        <form action="/reservations/toggle_payment/{{ res.reservation_id }}" method="POST" class="toggle-form">
-                                            <input type="hidden" name="current_value" value="{{ 'true' if res.payment_made else 'false' }}">
-                                            <button type="submit" class="badge-btn">
-                                                {% if res.payment_made %}
-                                                    <span class="badge-success">Paid</span>
-                                                {% else %}
-                                                    <span class="badge-danger">Unpaid</span>
-                                                {% endif %}
-                                            </button>
-                                        </form>
+                                        {% if res.event_type in ['HOA Event', 'Maintenance'] %}
+                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">N/A</span>
+                                        {% else %}
+                                            <form action="/reservations/toggle_payment/{{ res.reservation_id }}" method="POST" class="toggle-form">
+                                                <input type="hidden" name="current_value" value="{{ 'true' if res.payment_made else 'false' }}">
+                                                <button type="submit" class="badge-btn">
+                                                    {% if res.payment_made %}
+                                                        <span class="badge-success">Paid</span>
+                                                    {% else %}
+                                                        <span class="badge-danger">Unpaid</span>
+                                                    {% endif %}
+                                                </button>
+                                            </form>
+                                        {% endif %}
                                     </td>
                                     <td data-label="Deposit Status">
-                                        <form action="/reservations/toggle_deposit/{{ res.reservation_id }}" method="POST" class="toggle-form">
-                                            <input type="hidden" name="current_value" value="{{ 'true' if res.deposit_on_file else 'false' }}">
-                                            <button type="submit" class="badge-btn">
-                                                {% if res.deposit_on_file %}
-                                                    <span class="badge-success">On File</span>
-                                                {% else %}
-                                                    <span class="badge-danger">None</span>
-                                                {% endif %}
-                                            </button>
-                                        </form>
+                                        {% if res.event_type in ['HOA Event', 'Maintenance'] %}
+                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">N/A</span>
+                                        {% else %}
+                                            <form action="/reservations/toggle_deposit/{{ res.reservation_id }}" method="POST" class="toggle-form">
+                                                <input type="hidden" name="current_value" value="{{ 'true' if res.deposit_on_file else 'false' }}">
+                                                <button type="submit" class="badge-btn">
+                                                    {% if res.deposit_on_file %}
+                                                        <span class="badge-success">On File</span>
+                                                    {% else %}
+                                                        <span class="badge-danger">None</span>
+                                                    {% endif %}
+                                                </button>
+                                            </form>
+                                        {% endif %}
                                     </td>
                                     <td data-label="Agreement Status">
-                                        <form action="/reservations/toggle_agreement/{{ res.reservation_id }}" method="POST" class="toggle-form">
-                                            <input type="hidden" name="current_value" value="{{ 'true' if res.agreement_received else 'false' }}">
-                                            <button type="submit" class="badge-btn">
-                                                {% if res.agreement_received %}
-                                                    <span class="badge-success">Received</span>
-                                                {% else %}
-                                                    <span class="badge-danger">Pending</span>
-                                                {% endif %}
-                                            </button>
-                                        </form>
+                                        {% if res.event_type in ['HOA Event', 'Maintenance'] %}
+                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">N/A</span>
+                                        {% else %}
+                                            <form action="/reservations/toggle_agreement/{{ res.reservation_id }}" method="POST" class="toggle-form">
+                                                <input type="hidden" name="current_value" value="{{ 'true' if res.agreement_received else 'false' }}">
+                                                <button type="submit" class="badge-btn">
+                                                    {% if res.agreement_received %}
+                                                        <span class="badge-success">Received</span>
+                                                    {% else %}
+                                                        <span class="badge-danger">Pending</span>
+                                                    {% endif %}
+                                                </button>
+                                            </form>
+                                        {% endif %}
                                     </td>
                                     <td data-label="Actions" style="text-align: right;">
                                         <form action="/reservations/delete/{{ res.reservation_id }}" method="POST" style="display:inline;" onsubmit="return confirm('Are you sure you want to cancel this reservation?');">
@@ -567,6 +643,14 @@
         const propertySelect = document.getElementById('propertySelect');
         const hiddenIdInput = document.getElementById('property_id');
         
+        const doorGroup = document.getElementById('doorGroup');
+        const vendorGroup = document.getElementById('vendorGroup');
+        const vendorInput = document.getElementById('vendor_name');
+        const customTimeGroup = document.getElementById('customTimeGroup');
+        const descriptionGroup = document.getElementById('descriptionGroup');
+        const pricingCard = document.querySelector('.pricing-summary-card');
+        const submitBtn = document.getElementById('submitBtn');
+
         const earlySetupInput = document.getElementById('earlySetupInput');
         const earlySetupHelp = document.getElementById('earlySetupHelp');
         const earlySetupGroup = document.getElementById('earlySetupGroup');
@@ -579,24 +663,87 @@
         const agreementInput = document.getElementById('agreementInput');
         const agreementReceivedGroup = document.getElementById('agreementReceivedGroup');
 
-        if (eventType === 'HOA Event') {
-            // Disable address/property search & picklist fields
+        if (eventType === 'Maintenance') {
+            // Maintenance mode: Door, Vendor, Time, Description are active
             if (lookupInput) {
-                lookupInput.value = 'HOA / Clubhouse (Board of Directors Event)';
+                lookupInput.value = 'Facility Maintenance (HOA / Clubhouse)';
                 lookupInput.disabled = true;
             }
-            if (propertySelect) {
-                propertySelect.disabled = true;
-            }
+            if (propertySelect) propertySelect.disabled = true;
             if (propertyGroup) {
-                propertyGroup.style.opacity = '0.5';
-                propertyGroup.style.pointerEvents = 'none';
+                propertyGroup.style.display = 'none';
             }
             if (hiddenIdInput && (!hiddenIdInput.value || hiddenIdInput.value === '')) {
                 if (propertySelect && propertySelect.options.length > 1) {
                     hiddenIdInput.value = propertySelect.options[1].value;
                 }
             }
+
+            if (doorGroup) doorGroup.style.display = 'block';
+            if (vendorGroup) vendorGroup.style.display = 'block';
+            if (vendorInput) vendorInput.required = true;
+            if (customTimeGroup) customTimeGroup.style.display = 'block';
+            if (descriptionGroup) descriptionGroup.style.display = 'block';
+
+            if (blocksGroup) blocksGroup.style.display = 'none';
+            if (pricingCard) pricingCard.style.display = 'none';
+
+            // Payment, Deposit, Contract, Early Setup do not apply
+            if (earlySetupInput) {
+                earlySetupInput.checked = false;
+                earlySetupInput.disabled = true;
+            }
+            if (earlySetupGroup) earlySetupGroup.style.display = 'none';
+
+            if (paymentMadeInput) {
+                paymentMadeInput.checked = false;
+                paymentMadeInput.disabled = true;
+            }
+            if (paymentMadeGroup) paymentMadeGroup.style.display = 'none';
+
+            if (depositInput) {
+                depositInput.checked = false;
+                depositInput.disabled = true;
+            }
+            if (depositOnFileGroup) depositOnFileGroup.style.display = 'none';
+
+            if (agreementInput) {
+                agreementInput.checked = false;
+                agreementInput.disabled = true;
+            }
+            if (agreementReceivedGroup) agreementReceivedGroup.style.display = 'none';
+
+            if (submitBtn) submitBtn.textContent = 'Schedule Maintenance';
+
+        } else if (eventType === 'HOA Event') {
+            if (doorGroup) doorGroup.style.display = 'none';
+            if (vendorGroup) vendorGroup.style.display = 'none';
+            if (vendorInput) vendorInput.required = false;
+            if (customTimeGroup) customTimeGroup.style.display = 'none';
+            if (descriptionGroup) descriptionGroup.style.display = 'block';
+
+            if (propertyGroup) {
+                propertyGroup.style.display = 'block';
+                propertyGroup.style.opacity = '0.5';
+                propertyGroup.style.pointerEvents = 'none';
+            }
+            if (lookupInput) {
+                lookupInput.value = 'HOA / Clubhouse (Board of Directors Event)';
+                lookupInput.disabled = true;
+            }
+            if (propertySelect) propertySelect.disabled = true;
+            if (hiddenIdInput && (!hiddenIdInput.value || hiddenIdInput.value === '')) {
+                if (propertySelect && propertySelect.options.length > 1) {
+                    hiddenIdInput.value = propertySelect.options[1].value;
+                }
+            }
+
+            if (blocksGroup) {
+                blocksGroup.style.display = 'block';
+                blocksGroup.style.opacity = '0.5';
+                blocksGroup.style.pointerEvents = 'none';
+            }
+            if (pricingCard) pricingCard.style.display = 'flex';
 
             // Disable Early Setup
             if (earlySetupInput) {
@@ -607,48 +754,49 @@
                 earlySetupHelp.textContent = 'Early set-up is not applicable for HOA Events';
                 earlySetupHelp.style.color = 'var(--text-secondary)';
             }
-            if (earlySetupGroup) {
-                earlySetupGroup.style.opacity = '0.5';
-            }
-
-            // Disable Time Blocks
-            if (blocksGroup) {
-                blocksGroup.style.opacity = '0.5';
-                blocksGroup.style.pointerEvents = 'none';
-            }
+            if (earlySetupGroup) earlySetupGroup.style.display = 'none';
 
             // Disable Payment, Deposit, Contract
             if (paymentMadeInput) {
                 paymentMadeInput.checked = false;
                 paymentMadeInput.disabled = true;
             }
-            if (paymentMadeGroup) paymentMadeGroup.style.opacity = '0.5';
+            if (paymentMadeGroup) paymentMadeGroup.style.display = 'none';
 
             if (depositInput) {
                 depositInput.checked = false;
                 depositInput.disabled = true;
             }
-            if (depositOnFileGroup) depositOnFileGroup.style.opacity = '0.5';
+            if (depositOnFileGroup) depositOnFileGroup.style.display = 'none';
 
             if (agreementInput) {
                 agreementInput.checked = false;
                 agreementInput.disabled = true;
             }
-            if (agreementReceivedGroup) agreementReceivedGroup.style.opacity = '0.5';
+            if (agreementReceivedGroup) agreementReceivedGroup.style.display = 'none';
+
+            if (submitBtn) submitBtn.textContent = 'Schedule HOA Event';
 
         } else if (eventType === 'Community Organization') {
+            if (doorGroup) doorGroup.style.display = 'none';
+            if (vendorGroup) vendorGroup.style.display = 'none';
+            if (vendorInput) vendorInput.required = false;
+            if (customTimeGroup) customTimeGroup.style.display = 'none';
+            if (descriptionGroup) descriptionGroup.style.display = 'none';
+
             // Enable Address / Property
+            if (propertyGroup) {
+                propertyGroup.style.display = 'block';
+                propertyGroup.style.opacity = '1.0';
+                propertyGroup.style.pointerEvents = 'auto';
+            }
             if (lookupInput) {
-                if (lookupInput.value === 'HOA / Clubhouse (Board of Directors Event)') {
+                if (lookupInput.value.includes('HOA / Clubhouse') || lookupInput.value.includes('Facility Maintenance')) {
                     lookupInput.value = '';
                 }
                 lookupInput.disabled = false;
             }
             if (propertySelect) propertySelect.disabled = false;
-            if (propertyGroup) {
-                propertyGroup.style.opacity = '1.0';
-                propertyGroup.style.pointerEvents = 'auto';
-            }
 
             // Disable Early Setup for Community
             if (earlySetupInput) {
@@ -659,35 +807,50 @@
                 earlySetupHelp.textContent = 'Early set-up is not allowed for Community Organization events';
                 earlySetupHelp.style.color = '#fca5a5';
             }
-            if (earlySetupGroup) earlySetupGroup.style.opacity = '0.5';
+            if (earlySetupGroup) {
+                earlySetupGroup.style.display = 'flex';
+                earlySetupGroup.style.opacity = '0.5';
+            }
 
             // Enable Time Blocks
             if (blocksGroup) {
+                blocksGroup.style.display = 'block';
                 blocksGroup.style.opacity = '1.0';
                 blocksGroup.style.pointerEvents = 'auto';
             }
+            if (pricingCard) pricingCard.style.display = 'flex';
 
             // Enable Payment, Deposit, Contract
             if (paymentMadeInput) paymentMadeInput.disabled = false;
-            if (paymentMadeGroup) paymentMadeGroup.style.opacity = '1.0';
+            if (paymentMadeGroup) paymentMadeGroup.style.display = 'flex';
             if (depositInput) depositInput.disabled = false;
-            if (depositOnFileGroup) depositOnFileGroup.style.opacity = '1.0';
+            if (depositOnFileGroup) depositOnFileGroup.style.display = 'flex';
             if (agreementInput) agreementInput.disabled = false;
-            if (agreementReceivedGroup) agreementReceivedGroup.style.opacity = '1.0';
+            if (agreementReceivedGroup) agreementReceivedGroup.style.display = 'flex';
+
+            if (submitBtn) submitBtn.textContent = 'Book Reservation';
 
         } else {
+            // Private Event
+            if (doorGroup) doorGroup.style.display = 'none';
+            if (vendorGroup) vendorGroup.style.display = 'none';
+            if (vendorInput) vendorInput.required = false;
+            if (customTimeGroup) customTimeGroup.style.display = 'none';
+            if (descriptionGroup) descriptionGroup.style.display = 'none';
+
             // Enable Address / Property
+            if (propertyGroup) {
+                propertyGroup.style.display = 'block';
+                propertyGroup.style.opacity = '1.0';
+                propertyGroup.style.pointerEvents = 'auto';
+            }
             if (lookupInput) {
-                if (lookupInput.value === 'HOA / Clubhouse (Board of Directors Event)') {
+                if (lookupInput.value.includes('HOA / Clubhouse') || lookupInput.value.includes('Facility Maintenance')) {
                     lookupInput.value = '';
                 }
                 lookupInput.disabled = false;
             }
             if (propertySelect) propertySelect.disabled = false;
-            if (propertyGroup) {
-                propertyGroup.style.opacity = '1.0';
-                propertyGroup.style.pointerEvents = 'auto';
-            }
 
             // Enable Early Setup
             if (earlySetupInput) earlySetupInput.disabled = false;
@@ -695,21 +858,37 @@
                 earlySetupHelp.textContent = 'Allowed only if no prior 24h reservations exist';
                 earlySetupHelp.style.color = 'var(--text-secondary)';
             }
-            if (earlySetupGroup) earlySetupGroup.style.opacity = '1.0';
+            if (earlySetupGroup) {
+                earlySetupGroup.style.display = 'flex';
+                earlySetupGroup.style.opacity = '1.0';
+            }
 
             // Enable Time Blocks
             if (blocksGroup) {
+                blocksGroup.style.display = 'block';
                 blocksGroup.style.opacity = '1.0';
                 blocksGroup.style.pointerEvents = 'auto';
             }
+            if (pricingCard) pricingCard.style.display = 'flex';
 
             // Enable Payment, Deposit, Contract
             if (paymentMadeInput) paymentMadeInput.disabled = false;
-            if (paymentMadeGroup) paymentMadeGroup.style.opacity = '1.0';
+            if (paymentMadeGroup) {
+                paymentMadeGroup.style.display = 'flex';
+                paymentMadeGroup.style.opacity = '1.0';
+            }
             if (depositInput) depositInput.disabled = false;
-            if (depositOnFileGroup) depositOnFileGroup.style.opacity = '1.0';
+            if (depositOnFileGroup) {
+                depositOnFileGroup.style.display = 'flex';
+                depositOnFileGroup.style.opacity = '1.0';
+            }
             if (agreementInput) agreementInput.disabled = false;
-            if (agreementReceivedGroup) agreementReceivedGroup.style.opacity = '1.0';
+            if (agreementReceivedGroup) {
+                agreementReceivedGroup.style.display = 'flex';
+                agreementReceivedGroup.style.opacity = '1.0';
+            }
+
+            if (submitBtn) submitBtn.textContent = 'Book Reservation';
         }
         updateCalculatedFee();
     }
@@ -724,13 +903,8 @@
             const tr = trs[i];
             if (tr.getElementsByClassName('no-data').length > 0) continue;
 
-            const addressBadge = tr.getElementsByClassName('address-badge')[0];
-            const ownerName = tr.getElementsByClassName('owner-name')[0];
-
-            const addressText = addressBadge ? addressBadge.textContent || addressBadge.innerText : '';
-            const ownerText = ownerName ? ownerName.textContent || ownerName.innerText : '';
-
-            if (addressText.toLowerCase().indexOf(searchText) > -1 || ownerText.toLowerCase().indexOf(searchText) > -1) {
+            const rowText = (tr.textContent || tr.innerText || '').toLowerCase();
+            if (rowText.indexOf(searchText) > -1) {
                 tr.style.display = "";
             } else {
                 tr.style.display = "none";
@@ -760,6 +934,11 @@
             fee = 0.00;
             if (rateSummaryText) {
                 rateSummaryText.textContent = 'HOA Board Events reserve the entire day at $0.00 rate.';
+            }
+        } else if (eventType === 'Maintenance') {
+            fee = 0.00;
+            if (rateSummaryText) {
+                rateSummaryText.textContent = 'Facility maintenance does not incur fees ($0.00).';
             }
         } else if (eventType === 'Community Organization') {
             if (rateSummaryText) {

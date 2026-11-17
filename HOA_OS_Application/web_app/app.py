@@ -365,8 +365,12 @@ def reservations():
         payment_made = request.form.get('payment_made') == 'on'
         deposit_on_file = request.form.get('deposit_on_file') == 'on'
         agreement_received = request.form.get('agreement_received') == 'on'
+        vendor_name = request.form.get('vendor_name', '').strip()
+        event_description = request.form.get('event_description', '').strip()
+        door_id_str = request.form.get('door_id', '').strip()
+        door_id = int(door_id_str) if door_id_str else None
 
-        if event_type == 'HOA Event':
+        if event_type in ['HOA Event', 'Maintenance']:
             early_setup = False
             payment_made = False
             deposit_on_file = False
@@ -382,27 +386,47 @@ def reservations():
                 return redirect(url_for('reservations'))
             property_id = int(property_id_str)
 
-        if event_type != 'HOA Event' and not blocks and not (from_time or to_time):
+        if not reservation_date:
+            flash("Reservation Date is required.", "warning")
+            return redirect(url_for('reservations'))
+
+        if event_type not in ['HOA Event', 'Maintenance'] and not blocks and not (from_time or to_time):
             flash("Please select at least one time block for the reservation.", "warning")
             return redirect(url_for('reservations'))
 
         try:
             username = session.get('username', 'system')
             user_role = session.get('role', 'ManagementCo')
-            res_id, displaced = get_db_mgr().add_reservation(
-                property_id=property_id,
-                reservation_date=reservation_date,
-                from_time=from_time if from_time else None,
-                to_time=to_time if to_time else None,
-                blocks=blocks if blocks else None,
-                early_setup=early_setup,
-                payment_made=payment_made,
-                deposit_on_file=deposit_on_file,
-                agreement_received=agreement_received,
-                event_type=event_type,
-                user_role=user_role,
-                username=username
-            )
+            event_name = request.form.get('event_name', '').strip()
+            if not event_name and vendor_name:
+                event_name = f"Maintenance: {vendor_name}"
+
+            res_kwargs = {
+                'property_id': property_id,
+                'reservation_date': reservation_date,
+                'from_time': from_time if from_time else None,
+                'to_time': to_time if to_time else None,
+                'blocks': blocks if blocks else None,
+                'early_setup': early_setup,
+                'payment_made': payment_made,
+                'deposit_on_file': deposit_on_file,
+                'agreement_received': agreement_received,
+                'event_type': event_type,
+                'user_role': user_role,
+                'username': username
+            }
+            if event_type == 'Maintenance':
+                res_kwargs['fee'] = 0.00
+            if event_name:
+                res_kwargs['event_name'] = event_name
+            if event_description:
+                res_kwargs['event_description'] = event_description
+            if door_id is not None:
+                res_kwargs['door_id'] = door_id
+            if vendor_name:
+                res_kwargs['vendor_name'] = vendor_name
+
+            res_id, displaced = get_db_mgr().add_reservation(**res_kwargs)
             get_db_mgr().sync_clubhouse_reservation_permissions()
             trigger_gcal_sync(res_id, 'sync')
 
@@ -414,6 +438,11 @@ def reservations():
                         fee_val = float(d.get('fee', 15.00))
                         res_id_val = d.get('reservation_id', '')
                         flash(f"CONFLICT DETECTED: Reservation #{res_id_val} for '{addr}' was displaced by the HOA Event and marked for rescheduling. Early set-up revoked. Action Required: Issue fee refund of ${fee_val:.2f} to property owner.", "warning")
+            elif event_type == 'Maintenance':
+                door_details = get_db_mgr().get_door_details() if hasattr(get_db_mgr(), 'get_door_details') else []
+                door_info = next((d for d in door_details if d.get('door_id') == door_id), None)
+                door_label = door_info['door_desc'] if door_info else (f"Door #{door_id}" if door_id else "Clubhouse")
+                flash(f"Maintenance activity scheduled successfully for {door_label} on {reservation_date}! (Vendor: {vendor_name or 'N/A'})", "success")
             else:
                 if event_type == 'Community Organization':
                     calc_fee = 15.00 if len(blocks) >= 2 else 7.50
@@ -440,11 +469,13 @@ def reservations():
         properties = get_db_mgr().list_properties()
         blocks_list = get_db_mgr().list_reservation_blocks()
         fee_config = get_db_mgr().get_reservation_fee_config()
-        return render_template('reservations.html', reservations=res_list, properties=properties, blocks_list=blocks_list, fee_config=fee_config)
+        doors = get_db_mgr().get_door_details() if hasattr(get_db_mgr(), 'get_door_details') else []
+        default_door_id = get_db_mgr().get_clubhouse_door_id() if hasattr(get_db_mgr(), 'get_clubhouse_door_id') else 3
+        return render_template('reservations.html', reservations=res_list, properties=properties, blocks_list=blocks_list, fee_config=fee_config, doors=doors, default_door_id=default_door_id)
     except Exception as e:
         log_info(f"Web UI Error: Failed to load reservations page. {e}")
         flash(f"Error loading reservations: {e}", "danger")
-        return render_template('reservations.html', reservations=[], properties=[], blocks_list=[], fee_config={'single_block_fee': 15.0, 'multi_block_fee': 30.0})
+        return render_template('reservations.html', reservations=[], properties=[], blocks_list=[], fee_config={'single_block_fee': 15.0, 'multi_block_fee': 30.0}, doors=[], default_door_id=3)
 
 def generate_recurring_dates(recurrence_type, start_date_str, occurrences=6, ordinal=1, day_of_week=0, day_of_month=15):
     """

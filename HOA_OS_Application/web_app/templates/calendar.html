@@ -83,6 +83,10 @@
                                     <div class="cal-event-pill event-hoa" title="{{ res.event_name or 'Official HOA Event' }}">
                                         <strong style="color: #f3e8ff;">HOA: {{ res.event_name or 'Board Event' }}</strong>
                                     </div>
+                                {% elif res.event_type == 'Maintenance' %}
+                                    <div class="cal-event-pill event-maintenance" style="background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24;" title="Maintenance: {{ res.vendor_name or res.event_name or 'Facility' }}{% if res.door_desc %} ({{ res.door_desc }}){% endif %}">
+                                        <strong style="color: #fde047;">Maint: {{ (res.vendor_name or res.event_name or 'Facility')|truncate(14) }}</strong>
+                                    </div>
                                 {% elif res.event_type == 'Community Organization' %}
                                     <div class="cal-event-pill event-community" title="Community Event - {{ res.address }}">
                                         <span>Comm: {{ res.address|truncate(15) }}</span>
@@ -344,11 +348,13 @@
             let html = '<div style="display: flex; flex-direction: column; gap: 0.75rem;">';
             resList.forEach(res => {
                 const isHoa = res.event_type === 'HOA Event';
+                const isMaint = res.event_type === 'Maintenance';
                 const isComm = res.event_type === 'Community Organization';
                 const isDisplaced = res.reschedule_required;
 
                 let borderStyle = 'border-left: 4px solid #10b981;';
                 if (isHoa) borderStyle = 'border-left: 4px solid #c084fc;';
+                else if (isMaint) borderStyle = 'border-left: 4px solid #f59e0b;';
                 else if (isComm) borderStyle = 'border-left: 4px solid #60a5fa;';
                 if (isDisplaced) borderStyle = 'border-left: 4px solid #ef4444;';
 
@@ -357,19 +363,27 @@
                     timeslotStr = `${res.from_time} – ${res.to_time}`;
                 }
 
+                let titleText = res.address;
+                if (isHoa) titleText = res.event_name || 'Official HOA Event';
+                else if (isMaint) titleText = `Maintenance: ${res.vendor_name || res.event_name || 'Facility'}`;
+
+                let badgeColor = isHoa ? 'background: rgba(168,85,247,0.2); color:#d8b4fe;' : isMaint ? 'background: rgba(245,158,11,0.2); color:#fde047;' : isComm ? 'background: rgba(59,130,246,0.2); color:#93c5fd;' : 'background: rgba(16,185,129,0.2); color:#a7f3d0;';
+
                 html += `
                     <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--card-border); ${borderStyle} padding: 0.85rem; border-radius: 6px;">
                         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.35rem;">
                             <strong style="color: #ffffff; font-size: 0.95rem;">
-                                ${isHoa ? (res.event_name || 'Official HOA Event') : res.address}
+                                ${titleText}
                             </strong>
-                            <span style="font-size: 0.75rem; font-weight: 600; padding: 0.15rem 0.4rem; border-radius: 4px; ${isHoa ? 'background: rgba(168,85,247,0.2); color:#d8b4fe;' : isComm ? 'background: rgba(59,130,246,0.2); color:#93c5fd;' : 'background: rgba(16,185,129,0.2); color:#a7f3d0;'}">
+                            <span style="font-size: 0.75rem; font-weight: 600; padding: 0.15rem 0.4rem; border-radius: 4px; ${badgeColor}">
                                 ${res.event_type}
                             </span>
                         </div>
                         
-                        ${!isHoa && res.owner_name ? `<div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.25rem;">Owner: ${res.owner_name}</div>` : ''}
+                        ${!isHoa && !isMaint && res.owner_name ? `<div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.25rem;">Owner: ${res.owner_name}</div>` : ''}
+                        ${isMaint && res.door_desc ? `<div style="font-size: 0.82rem; color: #fbbf24; margin-bottom: 0.25rem;">🚪 Door: ${res.door_desc}</div>` : ''}
                         ${isHoa && res.event_description ? `<div style="font-size: 0.82rem; color: #d8b4fe; margin-bottom: 0.35rem; font-style: italic;">"${res.event_description}"</div>` : ''}
+                        ${isMaint && res.event_description ? `<div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.35rem; font-style: italic;">"${res.event_description}"</div>` : ''}
 
                         <div style="font-size: 0.8rem; color: var(--text-secondary); display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 0.35rem;">
                             <span>🕒 ${timeslotStr}</span>
