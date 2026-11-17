@@ -1114,7 +1114,7 @@ class FobDatabaseManager:
 
                 selected_block_ids = [
                     block['block_id']
-                    for block in active_blocks
+                    for block in (active_blocks or [])
                     if block['block_key'] in requested_blocks and block.get('block_id') is not None
                 ]
                 if selected_block_ids:
@@ -1135,7 +1135,7 @@ class FobDatabaseManager:
                           AND existing_block.block_id = ANY(%s)
                           AND CONCAT(existing_owner.first_name, ' ', existing_owner.last_name)
                               = CONCAT(requested_owner.first_name, ' ', requested_owner.last_name)
-                          AND NULLIF(TRIM(CONCAT(requested_owner.first_name, ' ', requested_owner.last_name)), '') IS NOT NULL;
+                          AND NULLIF(TRIM(CONCAT(requested_owner.first_name, ' ', requested_owner.last_name)), '') IS NOT NULL
                     """, (property_id, res_date_obj, selected_block_ids))
                     duplicate_rows = cur.fetchall()
                     if duplicate_rows:
@@ -1143,11 +1143,11 @@ class FobDatabaseManager:
                         owner_names = sorted({row[1] for row in duplicate_rows})
                         block_name_by_key = {
                             block['block_key']: block.get('block_name', block['block_key'])
-                            for block in active_blocks
+                            for block in (active_blocks or [])
                         }
                         block_names = [
                             block_name_by_key[block['block_key']]
-                            for block in active_blocks
+                            for block in (active_blocks or [])
                             if block['block_key'] in duplicate_block_keys
                         ]
                         raise ValueError(
@@ -1172,6 +1172,8 @@ class FobDatabaseManager:
                         RETURNING reservation_id;
                     """
 
+                from_time_val = None
+                to_time_val = None
                 for f_t, t_t in block_tuples:
                     from_time_val = f_t if f_t else None
                     to_time_val = t_t if t_t else None
