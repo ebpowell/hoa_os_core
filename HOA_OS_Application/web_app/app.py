@@ -554,13 +554,20 @@ def hoa_reservations():
 
     if request.method == 'POST':
         schedule_type = request.form.get('schedule_type', 'single').strip()
+        event_type = request.form.get('event_type', 'HOA Event').strip() or 'HOA Event'
         event_name = request.form.get('event_name', '').strip()
         event_description = request.form.get('event_description', '').strip()
         blocks = request.form.getlist('blocks')
+        door_id_str = request.form.get('door_id', '').strip()
+        door_id = int(door_id_str) if door_id_str else None
+        vendor_name = request.form.get('vendor_name', '').strip() or None
 
         if not event_name:
-            flash("Event Name is required for HOA Events.", "warning")
-            return redirect(url_for('hoa_reservations'))
+            if event_type == 'Maintenance' and vendor_name:
+                event_name = f"Maintenance: {vendor_name}"
+            else:
+                flash("Event Name is required.", "warning")
+                return redirect(url_for('hoa_reservations'))
 
         try:
             username = session.get('username', 'system')
@@ -601,16 +608,24 @@ def hoa_reservations():
 
                 for t_date in target_dates:
                     date_fmt = t_date.strftime('%Y-%m-%d')
-                    res_id, displaced = get_db_mgr().add_reservation(
-                        property_id=property_id,
-                        reservation_date=date_fmt,
-                        blocks=blocks if blocks else None,
-                        event_type='HOA Event',
-                        event_name=event_name,
-                        event_description=event_description,
-                        user_role=user_role,
-                        username=username
-                    )
+                    add_kwargs = {
+                        'property_id': property_id,
+                        'reservation_date': date_fmt,
+                        'blocks': blocks if blocks else None,
+                        'event_type': event_type,
+                        'event_name': event_name,
+                        'event_description': event_description,
+                        'user_role': user_role,
+                        'username': username
+                    }
+                    if event_type == 'Maintenance':
+                        add_kwargs['fee'] = 0.00
+                    if door_id is not None:
+                        add_kwargs['door_id'] = door_id
+                    if vendor_name:
+                        add_kwargs['vendor_name'] = vendor_name
+
+                    res_id, displaced = get_db_mgr().add_reservation(**add_kwargs)
                     total_created += 1
                     created_dates_str.append(date_fmt)
                     if displaced:
@@ -623,7 +638,7 @@ def hoa_reservations():
                 dow_name = {0:'Monday', 1:'Tuesday', 2:'Wednesday', 3:'Thursday', 4:'Friday', 5:'Saturday', 6:'Sunday'}.get(day_of_week, '')
                 pattern_desc = f"{ord_name} {dow_name} of every month" if recurrence_type == 'nth_weekday' else f"Every {dow_name}" if recurrence_type == 'weekly' else f"Day {day_of_month} of every month"
 
-                flash(f"Successfully scheduled {total_created} recurring HOA Events for '{pattern_desc}'! Dates: {', '.join(created_dates_str)}", "success")
+                flash(f"Successfully scheduled {total_created} recurring {event_type}s for '{pattern_desc}'! Dates: {', '.join(created_dates_str)}", "success")
 
                 if all_displaced:
                     dis_details = ", ".join([f"Reservation #{d.get('reservation_id')} ({d.get('address')})" for d in all_displaced])
@@ -635,20 +650,28 @@ def hoa_reservations():
                     flash("Reservation Date is required.", "warning")
                     return redirect(url_for('hoa_reservations'))
 
-                res_id, displaced = get_db_mgr().add_reservation(
-                    property_id=property_id,
-                    reservation_date=reservation_date,
-                    blocks=blocks if blocks else None,
-                    event_type='HOA Event',
-                    event_name=event_name,
-                    event_description=event_description,
-                    user_role=user_role,
-                    username=username
-                )
+                add_kwargs = {
+                    'property_id': property_id,
+                    'reservation_date': reservation_date,
+                    'blocks': blocks if blocks else None,
+                    'event_type': event_type,
+                    'event_name': event_name,
+                    'event_description': event_description,
+                    'user_role': user_role,
+                    'username': username
+                }
+                if event_type == 'Maintenance':
+                    add_kwargs['fee'] = 0.00
+                if door_id is not None:
+                    add_kwargs['door_id'] = door_id
+                if vendor_name:
+                    add_kwargs['vendor_name'] = vendor_name
+
+                res_id, displaced = get_db_mgr().add_reservation(**add_kwargs)
                 get_db_mgr().sync_clubhouse_reservation_permissions()
                 trigger_gcal_sync(res_id, 'sync')
 
-                flash(f"Official HOA Event '{event_name}' scheduled successfully for {reservation_date}!", "success")
+                flash(f"{event_type} '{event_name}' scheduled successfully for {reservation_date}!", "success")
                 if displaced:
                     for d in displaced:
                         addr = d.get('address', 'Unknown Property')
@@ -667,11 +690,13 @@ def hoa_reservations():
     try:
         res_list = get_db_mgr().list_reservations()
         blocks_list = get_db_mgr().list_reservation_blocks()
-        return render_template('hoa_reservations.html', reservations=res_list, blocks_list=blocks_list)
+        doors = get_db_mgr().get_door_details() if hasattr(get_db_mgr(), 'get_door_details') else []
+        default_door_id = get_db_mgr().get_clubhouse_door_id() if hasattr(get_db_mgr(), 'get_clubhouse_door_id') else 3
+        return render_template('hoa_reservations.html', reservations=res_list, blocks_list=blocks_list, doors=doors, default_door_id=default_door_id)
     except Exception as e:
         log_info(f"Web UI Error: Failed to load HOA reservations page. {e}")
         flash(f"Error loading HOA reservations: {e}", "danger")
-        return render_template('hoa_reservations.html', reservations=[], blocks_list=[])
+        return render_template('hoa_reservations.html', reservations=[], blocks_list=[], doors=[], default_door_id=3)
 
 @app.route('/reservations/delete/<int:reservation_id>', methods=['POST'])
 @login_required
