@@ -10,13 +10,13 @@ The architecture employs an event-driven, database-first control plane: PostgreS
 
 ```mermaid
 flowchart LR
-    Managers[Managers & Residents]
+    Managers["Managers & Residents"]
 
     subgraph Cloud["Cloud Deployment: docker-compose.cloud.yaml"]
-        Web[hoa-os-web<br/>Flask Dashboard & Management UI]
-        DB[(PostgreSQL<br/>System of Record)]
-        SQL[Views, Triggers, & Functions]
-        GCalSync[GCal Sync Engine<br/>Two-Way Calendar Sync]
+        Web["hoa-os-web<br/>Flask Dashboard & Management UI"]
+        DB[("PostgreSQL<br/>System of Record")]
+        SQL["Views, Triggers, & Functions"]
+        GCalSync["GCal Sync Engine<br/>Two-Way Calendar Sync"]
         
         Web --> DB
         DB --- SQL
@@ -25,31 +25,31 @@ flowchart LR
 
     subgraph Site["Onsite Edge Deployment: docker-compose.edge.yaml"]
         subgraph EdgeRunner["hoa-os-edge (Unified Edge Runner)"]
-            Watcher[Hourly Access Watcher<br/>Card & Time Profile Sync]
-            SwipeListener[Real-Time Swipe Listener<br/>UDP 60001 -> t_keyswipes]
-            EdgeAPI[Edge Unlock API<br/>Authenticated HTTP :5001]
+            Watcher["Hourly Access Watcher<br/>Card & Time Profile Sync"]
+            SwipeListener["Real-Time Swipe Listener<br/>UDP 60001 to t_keyswipes"]
+            EdgeAPI["Edge Unlock API<br/>Authenticated HTTP :5001"]
         end
         
-        Rest[hoa-os-uhppoted-rest<br/>Go uhppoted-rest on :8080]
-        Watchtower[Watchtower<br/>Auto-updater]
+        Rest["hoa-os-uhppoted-rest<br/>Go uhppoted-rest on :8080"]
+        Watchtower["Watchtower<br/>Auto-updater"]
         
         Watchtower -. updates .-> EdgeRunner
         Watchtower -. updates .-> Rest
     end
 
-    Controllers[UHPPOTE Door Controllers]
-    Stripe[Stripe Payment Engine]
-    GoogleCal[Google Calendar API]
-    DocProc[Contract & Waiver Processing]
+    Controllers["UHPPOTE Door Controllers"]
+    Stripe["Stripe Payment Engine"]
+    GoogleCal["Google Calendar API"]
+    DocProc["Contract & Waiver Processing"]
 
     Managers --> Web
-    Watcher <-->|Protected PostgreSQL Connection<br/>Poll uhppoted.uhppoted_updates| DB
-    SwipeListener -->|Insert Swipe Events| DB
-    Watcher -->|Native UDP / REST| Controllers
-    SwipeListener <--|Live UDP Datagrams| Controllers
-    Rest -->|Local Hardware API| Controllers
-    Web -->|Remote Unlock over Private VPN| EdgeAPI
-    EdgeAPI -->|Native UDP open_door| Controllers
+    Watcher <-->|"Protected PostgreSQL Connection<br/>Poll uhppoted.uhppoted_updates"| DB
+    SwipeListener -->|"Insert Swipe Events"| DB
+    Watcher -->|"Native UDP / REST"| Controllers
+    Controllers -->|"Live UDP Datagrams"| SwipeListener
+    Rest -->|"Local Hardware API"| Controllers
+    Web -->|"Remote Unlock over Private VPN"| EdgeAPI
+    EdgeAPI -->|"Native UDP open_door"| Controllers
     Web --> Stripe
     GCalSync <--> GoogleCal
     Web --> DocProc
