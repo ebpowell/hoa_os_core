@@ -33,8 +33,8 @@ flowchart LR
         Rest["hoa-os-uhppoted-rest<br/>Go uhppoted-rest on :8080"]
         Watchtower["Watchtower<br/>Auto-updater"]
         
-        Watchtower -. updates .-> EdgeRunner
-        Watchtower -. updates .-> Rest
+        Watchtower -.->|"updates"| EdgeRunner
+        Watchtower -.->|"updates"| Rest
     end
 
     Controllers["UHPPOTE Door Controllers"]
