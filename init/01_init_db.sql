@@ -119,6 +119,7 @@ CREATE TABLE key_fobs.audit_logs (
     details TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON key_fobs.audit_logs (created_at DESC);
 
 -- 10. Create key_fobs.clubhouse_reservations table
 CREATE TABLE key_fobs.clubhouse_reservations (
@@ -142,6 +143,8 @@ CREATE TABLE key_fobs.clubhouse_reservations (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_clubhouse_res_date ON key_fobs.clubhouse_reservations (reservation_date);
+CREATE INDEX IF NOT EXISTS idx_clubhouse_res_property ON key_fobs.clubhouse_reservations (property_id);
 
 -- 11. Create key_fobs.reservation_blocks table
 CREATE TABLE key_fobs.reservation_blocks (
@@ -179,6 +182,7 @@ CREATE TABLE key_fobs.clubhouse_deposits (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_clubhouse_deposits_prop ON key_fobs.clubhouse_deposits (property_id);
 
 -- 14. Create door_controller.door table
 CREATE TABLE door_controller.door (

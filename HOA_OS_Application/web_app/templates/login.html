@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HOA_OS - Login</title>
+    <!-- Favicon -->
+    <link rel="icon" type="image/jpeg" href="{{ url_for('static', filename='img/favicon.jpeg') }}">
+    <link rel="shortcut icon" type="image/jpeg" href="{{ url_for('static', filename='img/favicon.jpeg') }}">
     <!-- Google Fonts: Inter & Outfit -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -274,8 +277,8 @@
 </head>
 <body>
     <div class="login-card">
-        <div class="header-area">
-            <div class="logo-dot"></div>
+        <div class="header-area" style="text-align: center; margin-bottom: 2rem;">
+            <img src="{{ url_for('static', filename='img/hoa_os_logo_dark.jpeg') }}" alt="HOA_OS Logo" style="height: 52px; width: auto; object-fit: contain; border-radius: 8px; margin-bottom: 0.75rem; display: block; margin-left: auto; margin-right: auto;">
             <h1>Access Panel</h1>
             <p class="subtitle">Log in to manage key fobs & properties</p>
         </div>

@@ -30,12 +30,20 @@
             <!-- Event Type Legend -->
             <div style="display: flex; gap: 0.85rem; align-items: center; flex-wrap: wrap; font-size: 0.85rem;">
                 <div style="display: flex; align-items: center; gap: 0.4rem;">
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #c084fc; box-shadow: 0 0 6px rgba(192, 132, 252, 0.6);"></span>
-                    <span style="color: var(--text-secondary);">HOA Event</span>
+                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 6px rgba(56, 189, 248, 0.6);"></span>
+                    <span style="color: var(--text-secondary);">Association</span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.4rem;">
-                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #60a5fa; box-shadow: 0 0 6px rgba(96, 165, 250, 0.6);"></span>
-                    <span style="color: var(--text-secondary);">Community</span>
+                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #c084fc; box-shadow: 0 0 6px rgba(192, 132, 252, 0.6);"></span>
+                    <span style="color: var(--text-secondary);">Board of Directors</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.4rem;">
+                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #f472b6; box-shadow: 0 0 6px rgba(244, 114, 182, 0.6);"></span>
+                    <span style="color: var(--text-secondary);">Social Event</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.4rem;">
+                    <span style="width: 10px; height: 10px; border-radius: 50%; background: #fbbf24; box-shadow: 0 0 6px rgba(251, 191, 36, 0.6);"></span>
+                    <span style="color: var(--text-secondary);">Maintenance</span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.4rem;">
                     <span style="width: 10px; height: 10px; border-radius: 50%; background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, 0.6);"></span>
@@ -79,15 +87,23 @@
 
                         <div class="cal-events-container">
                             {% for res in day_res_list %}
-                                {% if res.event_type == 'HOA Event' %}
+                                {% if res.event_type == 'Association Business' %}
+                                    <div class="cal-event-pill event-hoa" style="background: rgba(14, 165, 233, 0.2); border: 1px solid rgba(14, 165, 233, 0.5); color: #38bdf8;" title="Association Business: {{ res.event_name or 'Official HOA' }}">
+                                        <strong style="color: #7dd3fc;">Assoc: {{ (res.event_name or 'Business')|truncate(14) }}</strong>
+                                    </div>
+                                {% elif res.event_type == 'Board of Directors' or res.event_type == 'HOA Event' %}
                                     <div class="cal-event-pill event-hoa" title="{{ res.event_name or 'Official HOA Event' }}">
-                                        <strong style="color: #f3e8ff;">HOA: {{ res.event_name or 'Board Event' }}</strong>
+                                        <strong style="color: #f3e8ff;">BoD: {{ (res.event_name or 'Board Event')|truncate(14) }}</strong>
+                                    </div>
+                                {% elif res.event_type == 'Social Event' %}
+                                    <div class="cal-event-pill event-hoa" style="background: rgba(244, 114, 182, 0.2); border: 1px solid rgba(244, 114, 182, 0.5); color: #f472b6;" title="Social Event: {{ res.event_name or 'Community Social' }}">
+                                        <strong style="color: #fbcfe8;">Social: {{ (res.event_name or 'Event')|truncate(14) }}</strong>
                                     </div>
                                 {% elif res.event_type == 'Maintenance' %}
                                     <div class="cal-event-pill event-maintenance" style="background: rgba(245, 158, 11, 0.2); border: 1px solid rgba(245, 158, 11, 0.5); color: #fbbf24;" title="Maintenance: {{ res.vendor_name or res.event_name or 'Facility' }}{% if res.door_desc %} ({{ res.door_desc }}){% endif %}">
                                         <strong style="color: #fde047;">Maint: {{ (res.vendor_name or res.event_name or 'Facility')|truncate(14) }}</strong>
                                     </div>
-                                {% elif res.event_type == 'Community Organization' %}
+                                {% elif res.event_type == 'Community Organization' or res.event_type == 'Community Event' %}
                                     <div class="cal-event-pill event-community" title="Community Event - {{ res.address }}">
                                         <span>Comm: {{ res.address|truncate(15) }}</span>
                                     </div>
@@ -347,14 +363,19 @@
         } else {
             let html = '<div style="display: flex; flex-direction: column; gap: 0.75rem;">';
             resList.forEach(res => {
-                const isHoa = res.event_type === 'HOA Event';
-                const isMaint = res.event_type === 'Maintenance';
-                const isComm = res.event_type === 'Community Organization';
+                const isBod = (res.event_type === 'Board of Directors' || res.event_type === 'HOA Event');
+                const isAssoc = (res.event_type === 'Association Business');
+                const isSocial = (res.event_type === 'Social Event');
+                const isMaint = (res.event_type === 'Maintenance');
+                const isComm = (res.event_type === 'Community Organization' || res.event_type === 'Community Event');
+                const isHoaFamily = isBod || isAssoc || isSocial || isMaint;
                 const isDisplaced = res.reschedule_required;
 
                 let borderStyle = 'border-left: 4px solid #10b981;';
-                if (isHoa) borderStyle = 'border-left: 4px solid #c084fc;';
-                else if (isMaint) borderStyle = 'border-left: 4px solid #f59e0b;';
+                if (isAssoc) borderStyle = 'border-left: 4px solid #38bdf8;';
+                else if (isBod) borderStyle = 'border-left: 4px solid #c084fc;';
+                else if (isSocial) borderStyle = 'border-left: 4px solid #f472b6;';
+                else if (isMaint) borderStyle = 'border-left: 4px solid #fbbf24;';
                 else if (isComm) borderStyle = 'border-left: 4px solid #60a5fa;';
                 if (isDisplaced) borderStyle = 'border-left: 4px solid #ef4444;';
 
@@ -364,10 +385,17 @@
                 }
 
                 let titleText = res.address;
-                if (isHoa) titleText = res.event_name || 'Official HOA Event';
+                if (isAssoc) titleText = res.event_name || 'Association Business';
+                else if (isBod) titleText = res.event_name || 'Board of Directors Event';
+                else if (isSocial) titleText = res.event_name || 'Community Social Event';
                 else if (isMaint) titleText = `Maintenance: ${res.vendor_name || res.event_name || 'Facility'}`;
 
-                let badgeColor = isHoa ? 'background: rgba(168,85,247,0.2); color:#d8b4fe;' : isMaint ? 'background: rgba(245,158,11,0.2); color:#fde047;' : isComm ? 'background: rgba(59,130,246,0.2); color:#93c5fd;' : 'background: rgba(16,185,129,0.2); color:#a7f3d0;';
+                let badgeColor = isAssoc ? 'background: rgba(14,165,233,0.2); color:#38bdf8;' :
+                                 isBod ? 'background: rgba(168,85,247,0.2); color:#d8b4fe;' :
+                                 isSocial ? 'background: rgba(244,114,182,0.2); color:#f472b6;' :
+                                 isMaint ? 'background: rgba(245,158,11,0.2); color:#fbbf24;' :
+                                 isComm ? 'background: rgba(59,130,246,0.2); color:#93c5fd;' :
+                                 'background: rgba(16,185,129,0.2); color:#a7f3d0;';
 
                 html += `
                     <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--card-border); ${borderStyle} padding: 0.85rem; border-radius: 6px;">
@@ -380,10 +408,9 @@
                             </span>
                         </div>
                         
-                        ${!isHoa && !isMaint && res.owner_name ? `<div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.25rem;">Owner: ${res.owner_name}</div>` : ''}
+                        ${!isHoaFamily && res.owner_name ? `<div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.25rem;">Owner: ${res.owner_name}</div>` : ''}
                         ${isMaint && res.door_desc ? `<div style="font-size: 0.82rem; color: #fbbf24; margin-bottom: 0.25rem;">🚪 Door: ${res.door_desc}</div>` : ''}
-                        ${isHoa && res.event_description ? `<div style="font-size: 0.82rem; color: #d8b4fe; margin-bottom: 0.35rem; font-style: italic;">"${res.event_description}"</div>` : ''}
-                        ${isMaint && res.event_description ? `<div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.35rem; font-style: italic;">"${res.event_description}"</div>` : ''}
+                        ${isHoaFamily && res.event_description ? `<div style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 0.35rem; font-style: italic;">"${res.event_description}"</div>` : ''}
 
                         <div style="font-size: 0.8rem; color: var(--text-secondary); display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 0.35rem;">
                             <span>🕒 ${timeslotStr}</span>

@@ -1,8 +1,13 @@
 import datetime
 import os
 
-import psycopg2
-from psycopg2.extras import RealDictCursor
+try:
+    import psycopg2
+    from psycopg2.extras import RealDictCursor
+except ImportError:
+    from unittest.mock import MagicMock
+    psycopg2 = MagicMock()
+    RealDictCursor = MagicMock()
 from werkzeug.security import check_password_hash
 from HOA_OS_Application.lib.utils import load_config, log_info, log_error, extract_cidr
 
@@ -66,20 +71,20 @@ class FobDatabaseManager:
         """
         cur.execute(query, (username, action, details))
 
-    def list_audit_logs(self):
+    def list_audit_logs(self, limit=15):
         """
-        List all user actions audit logs.
+        List user actions audit logs, limited to the most recent records (default 15).
         """
-        log_info("Database: Fetching audit logs.")
+        log_info(f"Database: Fetching audit logs (limit={limit}).")
         query = """
             SELECT log_id, username, action, details, created_at
             FROM key_fobs.audit_logs
             ORDER BY created_at DESC
-            LIMIT 100;
+            LIMIT %s;
         """
         with self._get_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute(query)
+                cur.execute(query, (limit,))
                 return cur.fetchall()
 
     def list_group_properties(self, group_id=None):
@@ -771,13 +776,15 @@ class FobDatabaseManager:
                 count = cur.fetchone()[0]
                 return count > 0
 
-    def list_reservations(self):
+    def list_reservations(self, future_only=True):
         """
         List all clubhouse reservations, joined with properties, owners, and doors.
+        If future_only is True (default), restricts results to reservations on or after CURRENT_DATE.
         Sorted by reservation_date ASC, from_time ASC.
         """
-        log_info("Database: Fetching all clubhouse reservations.")
-        query = """
+        log_info(f"Database: Fetching clubhouse reservations (future_only={future_only}).")
+        where_clause = "WHERE r.reservation_date >= CURRENT_DATE" if future_only else ""
+        query = f"""
             SELECT 
                 r.reservation_id, r.property_id, r.reservation_date, 
                 r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
@@ -795,9 +802,10 @@ class FobDatabaseManager:
             JOIN key_fobs.properties p ON r.property_id = p.property_id
             LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
             LEFT JOIN door_controller.door d ON r.door_id = d.door_id
+            {where_clause}
             ORDER BY r.reservation_date ASC, r.from_time ASC NULLS FIRST;
         """
-        fallback_query = """
+        fallback_query = f"""
             SELECT 
                 r.reservation_id, r.property_id, r.reservation_date, 
                 r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
@@ -815,9 +823,10 @@ class FobDatabaseManager:
             JOIN key_fobs.properties p ON r.property_id = p.property_id
             LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
             LEFT JOIN door_controller.door d ON r.door_id = d.door_id
+            {where_clause}
             ORDER BY r.reservation_date ASC, r.from_time ASC NULLS FIRST;
         """
-        legacy_query = """
+        legacy_query = f"""
             SELECT 
                 r.reservation_id, r.property_id, r.reservation_date, 
                 r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
@@ -831,6 +840,7 @@ class FobDatabaseManager:
             FROM key_fobs.clubhouse_reservations r
             JOIN key_fobs.properties p ON r.property_id = p.property_id
             LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
+            {where_clause}
             ORDER BY r.reservation_date ASC, r.from_time ASC NULLS FIRST;
         """
         with self._get_connection() as conn:
@@ -972,7 +982,7 @@ class FobDatabaseManager:
             if not user_role or str(user_role).lower() not in allowed_roles:
                 raise ValueError("Unauthorized: HOA Events can only be created by administrative roles (Management Company, SysAdmin, Secretary).")
 
-        if event_type == 'Community Organization' and early_setup:
+        if event_type in ('Community Organization', 'Community Event') and early_setup:
             raise ValueError("Early set-up is not allowed for Community Organization events.")
 
         if isinstance(reservation_date, str):
@@ -987,9 +997,11 @@ class FobDatabaseManager:
         active_blocks = []
         block_map = {}
 
+        HOA_BOARD_EVENT_TYPES = ['HOA Event', 'Association Business', 'Board of Directors', 'Social Event']
+
         with self._get_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                if event_type == 'HOA Event':
+                if event_type in HOA_BOARD_EVENT_TYPES:
                     # Check for existing non-HOA reservations on this date to displace
                     cur.execute("""
                         SELECT r.reservation_id, r.property_id, COALESCE(r.fee, 15.00) AS fee, 
@@ -998,7 +1010,7 @@ class FobDatabaseManager:
                         FROM key_fobs.clubhouse_reservations r
                         JOIN key_fobs.properties p ON r.property_id = p.property_id
                         LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
-                        WHERE r.reservation_date = %s AND COALESCE(r.event_type, 'Private Event') != 'HOA Event';
+                        WHERE r.reservation_date = %s AND COALESCE(r.event_type, 'Private Event') NOT IN ('HOA Event', 'Association Business', 'Board of Directors', 'Social Event', 'Maintenance');
                     """, (res_date_obj,))
                     displaced_reservations = cur.fetchall()
 
@@ -1006,22 +1018,27 @@ class FobDatabaseManager:
                         cur.execute("""
                             UPDATE key_fobs.clubhouse_reservations
                             SET reschedule_required = TRUE, early_setup = FALSE
-                            WHERE reservation_date = %s AND COALESCE(event_type, 'Private Event') != 'HOA Event';
+                            WHERE reservation_date = %s AND COALESCE(event_type, 'Private Event') NOT IN ('HOA Event', 'Association Business', 'Board of Directors', 'Social Event', 'Maintenance');
                         """, (res_date_obj,))
-                        log_info(f"Database: HOA Event displaced {len(displaced_reservations)} reservation(s) on {res_date_obj}")
+                        log_info(f"Database: {event_type} displaced {len(displaced_reservations)} reservation(s) on {res_date_obj}")
                 else:
                     # Non-HOA event: check if an HOA Event is already scheduled on this date
                     cur.execute("""
                         SELECT COUNT(*) AS cnt FROM key_fobs.clubhouse_reservations
-                        WHERE reservation_date = %s AND COALESCE(event_type, 'Private Event') = 'HOA Event';
+                        WHERE reservation_date = %s AND COALESCE(event_type, 'Private Event') IN ('HOA Event', 'Association Business', 'Board of Directors', 'Social Event');
                     """, (res_date_obj,))
                     cnt_row = cur.fetchone()
                     if cnt_row and cnt_row['cnt'] > 0:
                         raise ValueError(f"Cannot reserve clubhouse on {res_date_obj}: An official Board of Directors HOA Event is scheduled and takes precedence.")
 
-        if event_type == 'HOA Event':
+        if event_type in HOA_BOARD_EVENT_TYPES:
             early_setup = False
             calc_fee = 0.00
+            payment_made = False
+            deposit_on_file = False
+            agreement_received = False
+            if not event_name:
+                event_name = event_type
             block_tuples = []
             if requested_blocks:
                 active_blocks = self.list_reservation_blocks()
@@ -1094,7 +1111,7 @@ class FobDatabaseManager:
             if fee is not None:
                 calc_fee = float(fee)
             else:
-                if event_type == 'Community Organization':
+                if event_type in ('Community Organization', 'Community Event'):
                     calc_fee = 15.00 if num_blocks >= 2 else 7.50
                 else:
                     fee_config = self.get_reservation_fee_config()
@@ -1527,6 +1544,27 @@ class FobDatabaseManager:
                     cur.execute(query)
                 return cur.fetchall()
 
+    def list_key_swipes(self, limit=30):
+        """
+        Retrieves the most recent key swipe events from door_controller.v_keyswipes view.
+        Defaults to the last 30 swipes.
+        """
+        log_info(f"Database: Fetching last {limit} key swipes from door_controller.v_keyswipes.")
+        query = """
+            SELECT *
+            FROM door_controller.v_keyswipes
+            ORDER BY swipe_time DESC NULLS LAST
+            LIMIT %s;
+        """
+        try:
+            with self._get_connection() as conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute(query, (limit,))
+                    return cur.fetchall()
+        except Exception as e:
+            log_error(f"Database Error: Failed to fetch key swipes from door_controller.v_keyswipes: {e}")
+            return []
+
     def list_access_rules(self):
         """
         List all door access control rules (group permissions).
@@ -1914,6 +1952,10 @@ class FobDatabaseManager:
                     cur.execute("""
                         ALTER TABLE key_fobs.clubhouse_reservations ADD COLUMN IF NOT EXISTS door_id INT;
                         ALTER TABLE key_fobs.clubhouse_reservations ADD COLUMN IF NOT EXISTS vendor_name VARCHAR(150);
+                        CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON key_fobs.audit_logs (created_at DESC);
+                        CREATE INDEX IF NOT EXISTS idx_clubhouse_res_date ON key_fobs.clubhouse_reservations (reservation_date);
+                        CREATE INDEX IF NOT EXISTS idx_clubhouse_res_property ON key_fobs.clubhouse_reservations (property_id);
+                        CREATE INDEX IF NOT EXISTS idx_clubhouse_deposits_prop ON key_fobs.clubhouse_deposits (property_id);
                     """)
                 conn.commit()
         except Exception as e:

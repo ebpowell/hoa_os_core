@@ -95,6 +95,22 @@
                     </tbody>
                 </table>
             </div>
+
+            <!-- Fob Pagination Controls -->
+            <div class="pagination-container" id="fobPagination">
+                <div class="pagination-info" id="fobPaginationInfo">
+                    Showing <strong>1 - {{ [fobs|length, 20]|min }}</strong> of <strong>{{ fobs|length }}</strong> fobs
+                </div>
+                <div class="pagination-nav">
+                    <button type="button" class="pagination-btn" id="fobPrevBtn" onclick="changeFobPage(-1)" disabled>
+                        &larr; Previous
+                    </button>
+                    <span class="pagination-page-indicator" id="fobPageIndicator">Page 1 of 1</span>
+                    <button type="button" class="pagination-btn" id="fobNextBtn" onclick="changeFobPage(1)">
+                        Next &rarr;
+                    </button>
+                </div>
+            </div>
         </div>
 
         <!-- Fob Replacement Logs (Metadata History) Card -->
@@ -278,43 +294,91 @@
         document.getElementById('replacementModalBackdrop').classList.remove('show');
     }
 
-    // Search Filter Logic
+    // Search Filter & Pagination Logic
+    let currentFobPage = 1;
+    const FOB_PAGE_SIZE = 20;
+
     function filterFobs() {
-        const searchText = document.getElementById('searchBox').value.toLowerCase();
-        const searchFobId = document.getElementById('searchFobId').value.trim();
+        currentFobPage = 1;
+        renderFobPagination();
+    }
+
+    function renderFobPagination() {
+        const searchText = (document.getElementById('searchBox').value || '').toLowerCase().trim();
+        const searchFobId = (document.getElementById('searchFobId').value || '').trim();
         const table = document.getElementById('fobTable');
-        const trs = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
-        
-        for (let i = 0; i < trs.length; i++) {
-            const tr = trs[i];
-            if (tr.getElementsByClassName('no-data').length > 0) continue;
-            
+        if (!table) return;
+        const tbody = table.getElementsByTagName('tbody')[0];
+        const trs = Array.from(tbody.getElementsByTagName('tr'));
+
+        const dataRows = trs.filter(tr => tr.getElementsByClassName('no-data').length === 0);
+
+        const matchingRows = dataRows.filter(tr => {
             const fobBadge = tr.getElementsByClassName('fob-id-badge')[0];
             const addressBadge = tr.getElementsByClassName('address-badge')[0];
             const ownerName = tr.getElementsByClassName('owner-name')[0];
-            
+
             const fobIdText = fobBadge ? (fobBadge.textContent || fobBadge.innerText).trim() : '';
-            const addressText = addressBadge ? addressBadge.textContent || addressBadge.innerText : '';
-            const ownerText = ownerName ? ownerName.textContent || ownerName.innerText : '';
-            
+            const addressText = addressBadge ? (addressBadge.textContent || addressBadge.innerText).toLowerCase() : '';
+            const ownerText = ownerName ? (ownerName.textContent || ownerName.innerText).toLowerCase() : '';
+
             let matchesSearch = true;
             let matchesFobId = true;
-            
+
             if (searchText) {
-                matchesSearch = addressText.toLowerCase().indexOf(searchText) > -1 ||
-                                ownerText.toLowerCase().indexOf(searchText) > -1;
+                matchesSearch = addressText.indexOf(searchText) > -1 || ownerText.indexOf(searchText) > -1;
             }
-            
+
             if (searchFobId) {
                 matchesFobId = fobIdText === searchFobId || fobIdText.indexOf(searchFobId) > -1;
             }
-            
-            if (matchesSearch && matchesFobId) {
-                tr.style.display = "";
+
+            return matchesSearch && matchesFobId;
+        });
+
+        const totalMatching = matchingRows.length;
+        const totalPages = Math.max(1, Math.ceil(totalMatching / FOB_PAGE_SIZE));
+        if (currentFobPage > totalPages) currentFobPage = totalPages;
+        if (currentFobPage < 1) currentFobPage = 1;
+
+        const startIndex = (currentFobPage - 1) * FOB_PAGE_SIZE;
+        const endIndex = Math.min(startIndex + FOB_PAGE_SIZE, totalMatching);
+
+        // Hide all data rows
+        dataRows.forEach(tr => { tr.style.display = 'none'; });
+
+        // Show only the slice for the current page
+        for (let i = startIndex; i < endIndex; i++) {
+            matchingRows[i].style.display = '';
+        }
+
+        // Update pagination controls
+        const prevBtn = document.getElementById('fobPrevBtn');
+        const nextBtn = document.getElementById('fobNextBtn');
+        const pageIndicator = document.getElementById('fobPageIndicator');
+        const infoText = document.getElementById('fobPaginationInfo');
+
+        if (prevBtn) prevBtn.disabled = (currentFobPage <= 1);
+        if (nextBtn) nextBtn.disabled = (currentFobPage >= totalPages || totalMatching === 0);
+        if (pageIndicator) pageIndicator.textContent = `Page ${currentFobPage} of ${totalPages}`;
+        if (infoText) {
+            if (totalMatching === 0) {
+                infoText.innerHTML = `Showing <strong>0</strong> fobs`;
             } else {
-                tr.style.display = "none";
+                infoText.innerHTML = `Showing <strong>${startIndex + 1} - ${endIndex}</strong> of <strong>${totalMatching}</strong> fobs`;
             }
         }
     }
+
+    function changeFobPage(delta) {
+        currentFobPage += delta;
+        renderFobPagination();
+    }
+
+    // Initialize pagination on load
+    document.addEventListener('DOMContentLoaded', () => {
+        renderFobPagination();
+    });
+    renderFobPagination();
 </script>
 {% endblock %}

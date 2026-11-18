@@ -2,7 +2,7 @@ import os
 import calendar
 import datetime
 from functools import wraps
-from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify
+from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, send_from_directory
 from HOA_OS_Application.lib.db_manager import FobDatabaseManager
 from HOA_OS_Application.lib.utils import (
     log_info,
@@ -12,6 +12,17 @@ from HOA_OS_Application.lib.utils import (
     configure_app_security
 )
 from HOA_OS_Application.lib.edge_client import unlock_door
+from HOA_OS_Application.web_app.role_config import (
+    build_nav_context,
+    get_role_config,
+    get_exception_telemetry,
+    normalize_role,
+    SYSADMIN,
+    BOARD,
+    CLUBHOUSE_LEAD,
+    PROP_MANAGER,
+    HOMEOWNER
+)
 
 app = Flask(__name__)
 # Secret key is required for session and flash messaging.
@@ -32,6 +43,15 @@ def enforce_ssl_redirect():
             # Preserve host and path when redirecting
             url = request.url.replace('http://', 'https://', 1)
             return redirect(url, code=301)
+
+@app.route('/favicon.ico')
+def favicon():
+    """Serves the application favicon."""
+    return send_from_directory(
+        os.path.join(app.root_path, 'static', 'img'),
+        'favicon.jpeg',
+        mimetype='image/jpeg'
+    )
 
 # Lazy initialize FobDatabaseManager
 db_mgr = None
@@ -80,11 +100,54 @@ def secretary_or_sysadmin_required(f):
         if 'username' not in session:
             flash("Please log in to access this page.", "warning")
             return redirect(url_for('login'))
-        if session.get('role') not in ['Secretary', 'SysAdmin']:
+        role = session.get('role')
+        tier = normalize_role(role)
+        if role not in ['Secretary', 'SysAdmin'] and tier not in [SYSADMIN, BOARD]:
             flash("Unauthorized: Secretary or SysAdmin privilege required.", "danger")
             return redirect(url_for('index'))
         return f(*args, **kwargs)
     return decorated_function
+
+def domain_required(domain_id):
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if 'username' not in session:
+                flash("Please log in to access this page.", "warning")
+                return redirect(url_for('login'))
+            cfg = get_role_config(session.get('role'))
+            if domain_id not in cfg.get('allowedDomains', []):
+                flash("Unauthorized: Access to this section is restricted for your role.", "danger")
+                return redirect(url_for(cfg.get('defaultRoute', 'calendar_view')))
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+@app.context_processor
+def inject_navigation_context():
+    raw_role = session.get('role')
+    active_endpoint = request.endpoint
+    telemetry = {}
+    if 'username' in session:
+        try:
+            telemetry = get_exception_telemetry(get_db_mgr())
+        except Exception:
+            telemetry = {'pending_deposits': 0, 'offline_controllers': 0}
+    nav_ctx = build_nav_context(raw_role, active_endpoint, telemetry)
+    return {
+        'nav_context': nav_ctx,
+        'user_role_tier': nav_ctx['role_tier'],
+        'role_cfg': nav_ctx['role_cfg'],
+        'allowed_domains': nav_ctx['allowed_domains'],
+        'active_domain': nav_ctx['active_domain'],
+        'primary_domains': nav_ctx['primary_domains'],
+        'contextual_subtabs': nav_ctx['contextual_subtabs'],
+        'default_route': nav_ctx['default_route'],
+        'can_schedule_hoa': nav_ctx['can_schedule_hoa'],
+        'show_system_telemetry': nav_ctx['show_system_telemetry'],
+        'can_access_metrics': nav_ctx['can_access_metrics'],
+        'telemetry_data': nav_ctx['telemetry']
+    }
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -122,7 +185,12 @@ def logout():
 
 @app.route('/metrics')
 @login_required
+@domain_required('admin')
 def metrics():
+    cfg = get_role_config(session.get('role'))
+    if not cfg.get('canAccessMetrics', False):
+        flash("Unauthorized: Observability metrics are restricted to administrators.", "danger")
+        return redirect(url_for(cfg.get('defaultRoute', 'calendar_view')))
     try:
         summary = get_db_mgr().get_metrics_summary()
         return render_template('metrics.html', summary=summary)
@@ -153,16 +221,19 @@ def api_metrics_timeseries():
 @app.route('/')
 @login_required
 def index():
-    return redirect(url_for('fobs'))
+    cfg = get_role_config(session.get('role'))
+    default_route = cfg.get('defaultRoute', 'calendar_view')
+    return redirect(url_for(default_route))
 
 @app.route('/fobs')
 @login_required
+@domain_required('access')
 def fobs():
     try:
         fobs = get_db_mgr().list_fobs(group_id=None)
         properties = get_db_mgr().list_properties(group_id=None)
         replacement_logs = get_db_mgr().list_replacement_logs()
-        audit_logs = get_db_mgr().list_audit_logs()
+        audit_logs = get_db_mgr().list_audit_logs(limit=15)
         
         return render_template(
             'fobs.html',
@@ -177,6 +248,8 @@ def fobs():
         return render_template('fobs.html', fobs=[], properties=[], replacement_logs=[], audit_logs=[])
 
 @app.route('/ownership')
+@login_required
+@domain_required('admin')
 @secretary_or_sysadmin_required
 def ownership():
     try:
@@ -186,7 +259,7 @@ def ownership():
             # group_id = get_db_mgr().get_group_id_by_name('ManagementCo') or -1
             
         properties = get_db_mgr().list_properties(group_id=group_id)
-        audit_logs = get_db_mgr().list_audit_logs()
+        audit_logs = get_db_mgr().list_audit_logs(limit=15)
         
         return render_template(
             'ownership.html',
@@ -199,13 +272,15 @@ def ownership():
         return render_template('ownership.html', properties=[], audit_logs=[])
 
 @app.route('/groups')
+@login_required
+@domain_required('access')
 @secretary_or_sysadmin_required
 def groups():
     try:
         role_properties = get_db_mgr().list_group_properties()
         groups_list = get_db_mgr().list_groups()
         properties = get_db_mgr().list_properties()
-        audit_logs = get_db_mgr().list_audit_logs()
+        audit_logs = get_db_mgr().list_audit_logs(limit=15)
         
         return render_template(
             'groups.html',
@@ -353,8 +428,11 @@ def unassign_group_access():
 
 @app.route('/reservations', methods=['GET', 'POST'])
 @login_required
+@domain_required('clubhouse')
 def reservations():
     if request.method == 'POST':
+        booking_type = request.form.get('booking_type', 'private').strip()
+        schedule_type = request.form.get('schedule_type', 'single').strip()
         property_id_str = request.form.get('property_id', '').strip()
         reservation_date = request.form.get('reservation_date', '').strip()
         blocks = request.form.getlist('blocks')
@@ -365,12 +443,24 @@ def reservations():
         payment_made = request.form.get('payment_made') == 'on'
         deposit_on_file = request.form.get('deposit_on_file') == 'on'
         agreement_received = request.form.get('agreement_received') == 'on'
-        vendor_name = request.form.get('vendor_name', '').strip()
+        vendor_name = request.form.get('vendor_name', '').strip() or None
+        event_name = request.form.get('event_name', '').strip()
         event_description = request.form.get('event_description', '').strip()
         door_id_str = request.form.get('door_id', '').strip()
         door_id = int(door_id_str) if door_id_str else None
 
-        if event_type in ['HOA Event', 'Maintenance']:
+        ALL_HOA_EVENT_TYPES = ['HOA Event', 'Association Business', 'Board of Directors', 'Social Event', 'Maintenance']
+        is_hoa_category = (booking_type == 'hoa') or (event_type in ALL_HOA_EVENT_TYPES) or (schedule_type == 'recurring')
+
+        user_role = session.get('role', 'ManagementCo')
+        username = session.get('username', 'system')
+        role_cfg = get_role_config(user_role)
+
+        if is_hoa_category:
+            if not role_cfg.get('canScheduleHoaEvents', False):
+                flash("Unauthorized: HOA Events can only be created by administrative roles (Management Company, SysAdmin, Secretary).", "danger")
+                return redirect(url_for('reservations'))
+
             early_setup = False
             payment_made = False
             deposit_on_file = False
@@ -380,71 +470,180 @@ def reservations():
                 property_id = props[0]['property_id'] if props else 10001
             else:
                 property_id = int(property_id_str)
+
+            if not event_name:
+                if event_type == 'Maintenance' and vendor_name:
+                    event_name = f"Maintenance: {vendor_name}"
+                else:
+                    event_name = event_type
+
+            if schedule_type == 'recurring':
+                recurrence_type = request.form.get('recurrence_type', 'nth_weekday')
+                try:
+                    ordinal = int(request.form.get('ordinal', 2))
+                    day_of_week = int(request.form.get('day_of_week', 3))
+                    day_of_month = int(request.form.get('day_of_month', 15))
+                    occurrences = int(request.form.get('occurrences', 6))
+                except ValueError:
+                    ordinal, day_of_week, day_of_month, occurrences = 2, 3, 15, 6
+
+                start_date_str = request.form.get('start_date', '').strip()
+                if not start_date_str:
+                    start_date_str = datetime.date.today().strftime('%Y-%m-%d')
+
+                target_dates = generate_recurring_dates(
+                    recurrence_type=recurrence_type,
+                    start_date_str=start_date_str,
+                    occurrences=occurrences,
+                    ordinal=ordinal,
+                    day_of_week=day_of_week,
+                    day_of_month=day_of_month
+                )
+
+                if not target_dates:
+                    flash("No matching dates generated for the selected recurrence pattern.", "danger")
+                    return redirect(url_for('reservations'))
+
+                total_created = 0
+                all_displaced = []
+                created_dates_str = []
+
+                for t_date in target_dates:
+                    date_fmt = t_date.strftime('%Y-%m-%d')
+                    add_kwargs = {
+                        'property_id': property_id,
+                        'reservation_date': date_fmt,
+                        'blocks': blocks if blocks else None,
+                        'event_type': event_type,
+                        'event_name': event_name,
+                        'event_description': event_description,
+                        'user_role': user_role,
+                        'username': username,
+                        'fee': 0.00
+                    }
+                    if door_id is not None:
+                        add_kwargs['door_id'] = door_id
+                    if vendor_name:
+                        add_kwargs['vendor_name'] = vendor_name
+
+                    res_id, displaced = get_db_mgr().add_reservation(**add_kwargs)
+                    total_created += 1
+                    created_dates_str.append(date_fmt)
+                    if displaced:
+                        all_displaced.extend(displaced)
+                    trigger_gcal_sync(res_id, 'sync')
+
+                get_db_mgr().sync_clubhouse_reservation_permissions()
+
+                ord_name = {1:'1st', 2:'2nd', 3:'3rd', 4:'4th', 5:'Last'}.get(ordinal, 'Nth')
+                dow_name = {0:'Monday', 1:'Tuesday', 2:'Wednesday', 3:'Thursday', 4:'Friday', 5:'Saturday', 6:'Sunday'}.get(day_of_week, '')
+                pattern_desc = f"{ord_name} {dow_name} of every month" if recurrence_type == 'nth_weekday' else f"Every {dow_name}" if recurrence_type == 'weekly' else f"Day {day_of_month} of every month"
+
+                flash(f"Successfully scheduled {total_created} recurring {event_type}s for '{pattern_desc}'! Dates: {', '.join(created_dates_str)}", "success")
+
+                if all_displaced:
+                    dis_details = ", ".join([f"Reservation #{d.get('reservation_id')} ({d.get('address')})" for d in all_displaced])
+                    flash(f"CONFLICT WARNING: {len(all_displaced)} private reservation(s) were displaced by recurring HOA events ({dis_details}). Marked for rescheduling; fee refunds required.", "warning")
+
+                return redirect(url_for('reservations'))
+
+            else:
+                if not reservation_date:
+                    flash("Reservation Date is required.", "warning")
+                    return redirect(url_for('reservations'))
+
+                try:
+                    res_kwargs = {
+                        'property_id': property_id,
+                        'reservation_date': reservation_date,
+                        'from_time': from_time if from_time else None,
+                        'to_time': to_time if to_time else None,
+                        'blocks': blocks if blocks else None,
+                        'early_setup': False,
+                        'payment_made': False,
+                        'deposit_on_file': False,
+                        'agreement_received': False,
+                        'event_type': event_type,
+                        'user_role': user_role,
+                        'username': username,
+                        'fee': 0.00
+                    }
+                    if event_name:
+                        res_kwargs['event_name'] = event_name
+                    if event_description:
+                        res_kwargs['event_description'] = event_description
+                    if door_id is not None:
+                        res_kwargs['door_id'] = door_id
+                    if vendor_name:
+                        res_kwargs['vendor_name'] = vendor_name
+
+                    res_id, displaced = get_db_mgr().add_reservation(**res_kwargs)
+                    get_db_mgr().sync_clubhouse_reservation_permissions()
+                    trigger_gcal_sync(res_id, 'sync')
+
+                    if event_type == 'Maintenance':
+                        door_details = get_db_mgr().get_door_details() if hasattr(get_db_mgr(), 'get_door_details') else []
+                        door_info = next((d for d in door_details if d.get('door_id') == door_id), None)
+                        door_label = door_info['door_desc'] if door_info else (f"Door #{door_id}" if door_id else "Clubhouse")
+                        flash(f"Maintenance activity scheduled successfully for {door_label} on {reservation_date}! (Vendor: {vendor_name or 'N/A'})", "success")
+                    elif event_type in ['HOA Event', 'Association Business', 'Board of Directors', 'Social Event']:
+                        flash(f"Official Board of Directors (HOA) Event added successfully! Rate: $0.00", "success")
+                    else:
+                        flash(f"{event_type} scheduled successfully! Rate: $0.00", "success")
+
+                    if displaced:
+                        for d in displaced:
+                            addr = d.get('address', 'Unknown Property')
+                            fee_val = float(d.get('fee', 15.00))
+                            res_id_val = d.get('reservation_id', '')
+                            flash(f"CONFLICT DETECTED: Reservation #{res_id_val} for '{addr}' was displaced by the HOA Event and marked for rescheduling. Early set-up revoked. Action Required: Issue fee refund of ${fee_val:.2f} to property owner.", "warning")
+                except ValueError as ve:
+                    flash(str(ve), "danger")
+                except Exception as e:
+                    log_info(f"Web UI Error: Failed to add reservation. {e}")
+                    flash(f"Database error: {e}", "danger")
+
+                return redirect(url_for('reservations'))
+
         else:
             if not property_id_str or not reservation_date:
                 flash("Property and Reservation Date are required.", "warning")
                 return redirect(url_for('reservations'))
             property_id = int(property_id_str)
 
-        if not reservation_date:
-            flash("Reservation Date is required.", "warning")
-            return redirect(url_for('reservations'))
+            if not blocks and not (from_time or to_time):
+                flash("Please select at least one time block for the reservation.", "warning")
+                return redirect(url_for('reservations'))
 
-        if event_type not in ['HOA Event', 'Maintenance'] and not blocks and not (from_time or to_time):
-            flash("Please select at least one time block for the reservation.", "warning")
-            return redirect(url_for('reservations'))
+            try:
+                res_kwargs = {
+                    'property_id': property_id,
+                    'reservation_date': reservation_date,
+                    'from_time': from_time if from_time else None,
+                    'to_time': to_time if to_time else None,
+                    'blocks': blocks if blocks else None,
+                    'early_setup': early_setup,
+                    'payment_made': payment_made,
+                    'deposit_on_file': deposit_on_file,
+                    'agreement_received': agreement_received,
+                    'event_type': event_type,
+                    'user_role': user_role,
+                    'username': username
+                }
+                if event_name:
+                    res_kwargs['event_name'] = event_name
+                if event_description:
+                    res_kwargs['event_description'] = event_description
+                if door_id is not None:
+                    res_kwargs['door_id'] = door_id
+                if vendor_name:
+                    res_kwargs['vendor_name'] = vendor_name
 
-        try:
-            username = session.get('username', 'system')
-            user_role = session.get('role', 'ManagementCo')
-            event_name = request.form.get('event_name', '').strip()
-            if not event_name and vendor_name:
-                event_name = f"Maintenance: {vendor_name}"
+                res_id, displaced = get_db_mgr().add_reservation(**res_kwargs)
+                get_db_mgr().sync_clubhouse_reservation_permissions()
+                trigger_gcal_sync(res_id, 'sync')
 
-            res_kwargs = {
-                'property_id': property_id,
-                'reservation_date': reservation_date,
-                'from_time': from_time if from_time else None,
-                'to_time': to_time if to_time else None,
-                'blocks': blocks if blocks else None,
-                'early_setup': early_setup,
-                'payment_made': payment_made,
-                'deposit_on_file': deposit_on_file,
-                'agreement_received': agreement_received,
-                'event_type': event_type,
-                'user_role': user_role,
-                'username': username
-            }
-            if event_type == 'Maintenance':
-                res_kwargs['fee'] = 0.00
-            if event_name:
-                res_kwargs['event_name'] = event_name
-            if event_description:
-                res_kwargs['event_description'] = event_description
-            if door_id is not None:
-                res_kwargs['door_id'] = door_id
-            if vendor_name:
-                res_kwargs['vendor_name'] = vendor_name
-
-            res_id, displaced = get_db_mgr().add_reservation(**res_kwargs)
-            get_db_mgr().sync_clubhouse_reservation_permissions()
-            trigger_gcal_sync(res_id, 'sync')
-
-            if event_type == 'HOA Event':
-                flash("Official Board of Directors (HOA) Event added successfully! Rate: $0.00", "success")
-                if displaced:
-                    for d in displaced:
-                        addr = d.get('address', 'Unknown Property')
-                        fee_val = float(d.get('fee', 15.00))
-                        res_id_val = d.get('reservation_id', '')
-                        flash(f"CONFLICT DETECTED: Reservation #{res_id_val} for '{addr}' was displaced by the HOA Event and marked for rescheduling. Early set-up revoked. Action Required: Issue fee refund of ${fee_val:.2f} to property owner.", "warning")
-            elif event_type == 'Maintenance':
-                door_details = get_db_mgr().get_door_details() if hasattr(get_db_mgr(), 'get_door_details') else []
-                door_info = next((d for d in door_details if d.get('door_id') == door_id), None)
-                door_label = door_info['door_desc'] if door_info else (f"Door #{door_id}" if door_id else "Clubhouse")
-                flash(f"Maintenance activity scheduled successfully for {door_label} on {reservation_date}! (Vendor: {vendor_name or 'N/A'})", "success")
-            else:
-                if event_type == 'Community Organization':
+                if event_type in ('Community Organization', 'Community Event'):
                     calc_fee = 15.00 if len(blocks) >= 2 else 7.50
                 else:
                     fee_config = get_db_mgr().get_reservation_fee_config()
@@ -455,17 +654,17 @@ def reservations():
                     except (ValueError, TypeError):
                         calc_fee = 15.00
                 flash(f"Clubhouse reservation added successfully! Calculated Fee: ${calc_fee:.2f}", "success")
-        except ValueError as ve:
-            flash(str(ve), "danger")
-        except Exception as e:
-            log_info(f"Web UI Error: Failed to add reservation. {e}")
-            flash(f"Database error: {e}", "danger")
+            except ValueError as ve:
+                flash(str(ve), "danger")
+            except Exception as e:
+                log_info(f"Web UI Error: Failed to add reservation. {e}")
+                flash(f"Database error: {e}", "danger")
 
-        return redirect(url_for('reservations'))
+            return redirect(url_for('reservations'))
 
     # GET request
     try:
-        res_list = get_db_mgr().list_reservations()
+        res_list = get_db_mgr().list_reservations(future_only=True)
         properties = get_db_mgr().list_properties()
         blocks_list = get_db_mgr().list_reservation_blocks()
         fee_config = get_db_mgr().get_reservation_fee_config()
@@ -545,10 +744,12 @@ def generate_recurring_dates(recurrence_type, start_date_str, occurrences=6, ord
 
 @app.route('/reservations/hoa', methods=['GET', 'POST'])
 @login_required
+@domain_required('clubhouse')
 def hoa_reservations():
     user_role = session.get('role', 'ManagementCo')
+    role_cfg = get_role_config(user_role)
     allowed_roles = ['managementco', 'sysadmin', 'secretary', 'management']
-    if not user_role or str(user_role).lower() not in allowed_roles:
+    if not (str(user_role).lower() in allowed_roles or role_cfg.get('canScheduleHoaEvents', False)):
         flash("Unauthorized: HOA Board Events management requires administrative privileges.", "danger")
         return redirect(url_for('reservations'))
 
@@ -688,7 +889,7 @@ def hoa_reservations():
 
     # GET request
     try:
-        res_list = get_db_mgr().list_reservations()
+        res_list = get_db_mgr().list_reservations(future_only=True)
         blocks_list = get_db_mgr().list_reservation_blocks()
         doors = get_db_mgr().get_door_details() if hasattr(get_db_mgr(), 'get_door_details') else []
         default_door_id = get_db_mgr().get_clubhouse_door_id() if hasattr(get_db_mgr(), 'get_clubhouse_door_id') else 3
@@ -884,6 +1085,7 @@ def view_agreement(reservation_id):
 
 @app.route('/deposits', methods=['GET', 'POST'])
 @login_required
+@domain_required('clubhouse')
 def deposits():
     if request.method == 'POST':
         property_id_str = request.form.get('property_id', '').strip()
@@ -929,7 +1131,7 @@ def deposits():
     try:
         deposit_list = get_db_mgr().list_clubhouse_deposits()
         properties = get_db_mgr().list_properties()
-        reservations = get_db_mgr().list_reservations()
+        reservations = get_db_mgr().list_reservations(future_only=True)
 
         total_on_file = sum(float(d.get('amount', 0)) for d in deposit_list if d.get('deposit_status') == 'On File')
         total_refunded = sum(float(d.get('amount', 0)) for d in deposit_list if d.get('deposit_status') == 'Refunded')
@@ -998,10 +1200,11 @@ def delete_deposit(deposit_id):
 
 @app.route('/doors')
 @login_required
+@domain_required('access')
 def doors():
     try:
         door_list = get_db_mgr().get_door_details()
-        audit_logs = get_db_mgr().list_audit_logs()
+        audit_logs = get_db_mgr().list_audit_logs(limit=15)
         return render_template('doors.html', doors=door_list, audit_logs=audit_logs)
     except Exception as e:
         log_info(f"Web UI Error: Failed to load door details. {e}")
@@ -1069,6 +1272,8 @@ def api_search_properties():
         return jsonify([]), 500
 
 @app.route('/access_rules', methods=['GET', 'POST'])
+@login_required
+@domain_required('access')
 @secretary_or_sysadmin_required
 def access_rules():
     if request.method == 'POST':
@@ -1162,8 +1367,22 @@ def update_access_rule_times_route(perm_id):
 
     return redirect(url_for('access_rules'))
 
+@app.route('/key_swipes')
+@app.route('/swipes')
+@login_required
+@domain_required('access')
+def key_swipes():
+    try:
+        swipes = get_db_mgr().list_key_swipes(limit=30)
+        return render_template('key_swipes.html', swipes=swipes)
+    except Exception as e:
+        log_info(f"Web UI Error: Failed to load key swipes. {e}")
+        flash(f"Error loading key swipes from database: {e}", "danger")
+        return render_template('key_swipes.html', swipes=[])
+
 @app.route('/calendar', methods=['GET'])
 @login_required
+@domain_required('clubhouse')
 def calendar_view():
     try:
         now = datetime.datetime.now()
@@ -1187,7 +1406,8 @@ def calendar_view():
 
         month_name = datetime.date(year, month, 1).strftime('%B')
 
-        raw_reservations = get_db_mgr().list_reservations()
+        is_past_month = (year < now.year) or (year == now.year and month < now.month)
+        raw_reservations = get_db_mgr().list_reservations(future_only=not is_past_month)
         
         reservations_by_date = {}
         for r in raw_reservations:
@@ -1259,7 +1479,8 @@ def calendar_embed():
 
         month_name = datetime.date(year, month, 1).strftime('%B')
 
-        raw_reservations = get_db_mgr().list_reservations()
+        is_past_month = (year < now.year) or (year == now.year and month < now.month)
+        raw_reservations = get_db_mgr().list_reservations(future_only=not is_past_month)
         
         reservations_by_date = {}
         for r in raw_reservations:

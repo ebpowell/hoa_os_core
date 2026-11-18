@@ -325,6 +325,22 @@
                         </tbody>
                     </table>
                 </div>
+
+                <!-- Deposits Pagination Controls -->
+                <div class="pagination-container" id="depPagination">
+                    <div class="pagination-info" id="depPaginationInfo">
+                        Showing <strong>1 - {{ [deposits|length, 20]|min }}</strong> of <strong>{{ deposits|length }}</strong> deposits
+                    </div>
+                    <div class="pagination-nav">
+                        <button type="button" class="pagination-btn" id="depPrevBtn" onclick="changeDepPage(-1)" disabled>
+                            &larr; Previous
+                        </button>
+                        <span class="pagination-page-indicator" id="depPageIndicator">Page 1 of 1</span>
+                        <button type="button" class="pagination-btn" id="depNextBtn" onclick="changeDepPage(1)">
+                            Next &rarr;
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -395,36 +411,79 @@
     });
 
     let currentStatusFilter = 'all';
+    let currentDepPage = 1;
+    const DEP_PAGE_SIZE = 20;
 
     function filterByStatus(status, pillElem) {
         currentStatusFilter = status;
+        currentDepPage = 1;
         document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
         if (pillElem) pillElem.classList.add('active');
-        filterDeposits();
+        renderDepPagination();
     }
 
     function filterDeposits() {
-        const searchText = document.getElementById('searchDeposits').value.toLowerCase();
+        currentDepPage = 1;
+        renderDepPagination();
+    }
+
+    function renderDepPagination() {
+        const searchText = (document.getElementById('searchDeposits').value || '').toLowerCase().trim();
         const table = document.getElementById('depositsTable');
-        const trs = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
+        if (!table) return;
+        const tbody = table.getElementsByTagName('tbody')[0];
+        const trs = Array.from(tbody.getElementsByTagName('tr'));
 
-        for (let i = 0; i < trs.length; i++) {
-            const tr = trs[i];
-            if (tr.getElementsByClassName('no-data').length > 0) continue;
+        const dataRows = trs.filter(tr => tr.getElementsByClassName('no-data').length === 0);
 
+        const matchingRows = dataRows.filter(tr => {
             const statusAttr = tr.getAttribute('data-status') || '';
             const matchesStatus = (currentStatusFilter === 'all' || statusAttr.toLowerCase() === currentStatusFilter.toLowerCase());
-
             const textContent = tr.textContent.toLowerCase();
-            const matchesSearch = textContent.indexOf(searchText) > -1;
+            const matchesSearch = !searchText || textContent.indexOf(searchText) > -1;
+            return matchesStatus && matchesSearch;
+        });
 
-            if (matchesStatus && matchesSearch) {
-                tr.style.display = "";
+        const totalMatching = matchingRows.length;
+        const totalPages = Math.max(1, Math.ceil(totalMatching / DEP_PAGE_SIZE));
+        if (currentDepPage > totalPages) currentDepPage = totalPages;
+        if (currentDepPage < 1) currentDepPage = 1;
+
+        const startIndex = (currentDepPage - 1) * DEP_PAGE_SIZE;
+        const endIndex = Math.min(startIndex + DEP_PAGE_SIZE, totalMatching);
+
+        dataRows.forEach(tr => { tr.style.display = 'none'; });
+
+        for (let i = startIndex; i < endIndex; i++) {
+            matchingRows[i].style.display = '';
+        }
+
+        const prevBtn = document.getElementById('depPrevBtn');
+        const nextBtn = document.getElementById('depNextBtn');
+        const pageIndicator = document.getElementById('depPageIndicator');
+        const infoText = document.getElementById('depPaginationInfo');
+
+        if (prevBtn) prevBtn.disabled = (currentDepPage <= 1);
+        if (nextBtn) nextBtn.disabled = (currentDepPage >= totalPages || totalMatching === 0);
+        if (pageIndicator) pageIndicator.textContent = `Page ${currentDepPage} of ${totalPages}`;
+        if (infoText) {
+            if (totalMatching === 0) {
+                infoText.innerHTML = `Showing <strong>0</strong> deposits`;
             } else {
-                tr.style.display = "none";
+                infoText.innerHTML = `Showing <strong>${startIndex + 1} - ${endIndex}</strong> of <strong>${totalMatching}</strong> deposits`;
             }
         }
     }
+
+    function changeDepPage(delta) {
+        currentDepPage += delta;
+        renderDepPagination();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        renderDepPagination();
+    });
+    renderDepPagination();
 
     function openUpdateModal(depositId, status, notes) {
         const modal = document.getElementById('updateModal');
