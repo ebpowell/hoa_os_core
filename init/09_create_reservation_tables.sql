@@ -46,5 +46,13 @@
 
                 ALTER TABLE key_fobs.clubhouse_deposits ADD COLUMN IF NOT EXISTS date_added DATE DEFAULT CURRENT_DATE;
                 ALTER TABLE key_fobs.clubhouse_reservations ADD COLUMN IF NOT EXISTS deposit_added_date DATE;
+                ALTER TABLE key_fobs.clubhouse_reservations ADD COLUMN IF NOT EXISTS door_id INT;
+                ALTER TABLE key_fobs.clubhouse_reservations ADD COLUMN IF NOT EXISTS vendor_name VARCHAR(150);
+
+                CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON key_fobs.audit_logs (created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_clubhouse_res_date ON key_fobs.clubhouse_reservations (reservation_date);
+                CREATE INDEX IF NOT EXISTS idx_clubhouse_res_property ON key_fobs.clubhouse_reservations (property_id);
+                CREATE INDEX IF NOT EXISTS idx_clubhouse_deposits_prop ON key_fobs.clubhouse_deposits (property_id);
+
 
                

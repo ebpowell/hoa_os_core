@@ -50,8 +50,16 @@
                 Neighborhood
                 <span class="badge-read-only">Properties Fact Table</span>
             </h2>
+
+            <div class="search-container" style="margin-bottom: 1.25rem;">
+                <svg class="search-icon" width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                </svg>
+                <input type="text" class="search-input" id="searchProperties" placeholder="Search by Address or Owner..." onkeyup="filterProperties()">
+            </div>
+
             <div class="table-responsive mobile-cards">
-                <table>
+                <table id="propertiesTable">
                     <thead>
                         <tr>
                             <th>Address</th>
@@ -73,6 +81,22 @@
                         {% endif %}
                     </tbody>
                 </table>
+            </div>
+
+            <!-- Properties Pagination Controls -->
+            <div class="pagination-container" id="propertiesPagination">
+                <div class="pagination-info" id="propPaginationInfo">
+                    Showing <strong>1 - {{ [properties|length, 20]|min }}</strong> of <strong>{{ properties|length }}</strong> addresses
+                </div>
+                <div class="pagination-nav">
+                    <button type="button" class="pagination-btn" id="propPrevBtn" onclick="changePropPage(-1)" disabled>
+                        &larr; Previous
+                    </button>
+                    <span class="pagination-page-indicator" id="propPageIndicator">Page 1 of 1</span>
+                    <button type="button" class="pagination-btn" id="propNextBtn" onclick="changePropPage(1)">
+                        Next &rarr;
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -115,4 +139,80 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Address / Properties Pagination & Search Logic
+    let currentPropPage = 1;
+    const PROP_PAGE_SIZE = 20;
+
+    function filterProperties() {
+        currentPropPage = 1;
+        renderPropertiesPagination();
+    }
+
+    function renderPropertiesPagination() {
+        const searchText = (document.getElementById('searchProperties').value || '').toLowerCase().trim();
+        const table = document.getElementById('propertiesTable');
+        if (!table) return;
+        const tbody = table.getElementsByTagName('tbody')[0];
+        const trs = Array.from(tbody.getElementsByTagName('tr'));
+
+        const dataRows = trs.filter(tr => tr.getElementsByClassName('no-data').length === 0);
+
+        const matchingRows = dataRows.filter(tr => {
+            if (!searchText) return true;
+            const addressBadge = tr.getElementsByClassName('address-badge')[0];
+            const ownerName = tr.getElementsByClassName('owner-name')[0];
+            const addressText = addressBadge ? (addressBadge.textContent || addressBadge.innerText).toLowerCase() : '';
+            const ownerText = ownerName ? (ownerName.textContent || ownerName.innerText).toLowerCase() : '';
+            return addressText.indexOf(searchText) > -1 || ownerText.indexOf(searchText) > -1;
+        });
+
+        const totalMatching = matchingRows.length;
+        const totalPages = Math.max(1, Math.ceil(totalMatching / PROP_PAGE_SIZE));
+        if (currentPropPage > totalPages) currentPropPage = totalPages;
+        if (currentPropPage < 1) currentPropPage = 1;
+
+        const startIndex = (currentPropPage - 1) * PROP_PAGE_SIZE;
+        const endIndex = Math.min(startIndex + PROP_PAGE_SIZE, totalMatching);
+
+        // Hide all rows first
+        dataRows.forEach(tr => { tr.style.display = 'none'; });
+
+        // Show matching rows for current page
+        for (let i = startIndex; i < endIndex; i++) {
+            matchingRows[i].style.display = '';
+        }
+
+        // Update controls
+        const prevBtn = document.getElementById('propPrevBtn');
+        const nextBtn = document.getElementById('propNextBtn');
+        const pageIndicator = document.getElementById('propPageIndicator');
+        const infoText = document.getElementById('propPaginationInfo');
+
+        if (prevBtn) prevBtn.disabled = (currentPropPage <= 1);
+        if (nextBtn) nextBtn.disabled = (currentPropPage >= totalPages || totalMatching === 0);
+        if (pageIndicator) pageIndicator.textContent = `Page ${currentPropPage} of ${totalPages}`;
+        if (infoText) {
+            if (totalMatching === 0) {
+                infoText.innerHTML = `Showing <strong>0</strong> addresses`;
+            } else {
+                infoText.innerHTML = `Showing <strong>${startIndex + 1} - ${endIndex}</strong> of <strong>${totalMatching}</strong> addresses`;
+            }
+        }
+    }
+
+    function changePropPage(delta) {
+        currentPropPage += delta;
+        renderPropertiesPagination();
+    }
+
+    // Initialize on load
+    document.addEventListener('DOMContentLoaded', () => {
+        renderPropertiesPagination();
+    });
+    renderPropertiesPagination();
+</script>
 {% endblock %}

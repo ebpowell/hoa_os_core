@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Clubhouse Reservations{% endblock %}
+{% block title %}Reservations & Events - Clubhouse{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -45,6 +45,78 @@
         font-size: 0.8rem;
         color: var(--text-secondary);
         margin-left: 0.5rem;
+    }
+
+    /* Top-level Segmented Booking Toggle */
+    .booking-type-toggle {
+        display: flex;
+        gap: 0.5rem;
+        background: rgba(255, 255, 255, 0.03);
+        padding: 0.35rem;
+        border-radius: 10px;
+        border: 1px solid var(--card-border);
+        margin-bottom: 1.5rem;
+    }
+    .booking-toggle-btn {
+        flex: 1;
+        padding: 0.65rem 1rem;
+        border-radius: 8px;
+        border: none;
+        background: transparent;
+        color: var(--text-secondary);
+        font-weight: 600;
+        font-size: 0.9rem;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45rem;
+    }
+    .booking-toggle-btn.active {
+        background: linear-gradient(135deg, var(--primary), var(--secondary));
+        color: #ffffff;
+        box-shadow: 0 2px 10px var(--primary-glow);
+    }
+    .booking-toggle-btn:hover:not(.active) {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text-primary);
+    }
+
+    /* Schedule Mode Selector (Single vs Recurring) */
+    .schedule-type-toggle {
+        display: flex;
+        gap: 0.5rem;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid var(--card-border);
+        padding: 0.3rem;
+        border-radius: 8px;
+        margin-bottom: 1.25rem;
+    }
+    .schedule-option {
+        flex: 1;
+        text-align: center;
+        padding: 0.55rem;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+        cursor: pointer;
+        border-radius: 6px;
+        transition: all 0.2s ease;
+    }
+    .schedule-option.active {
+        background: rgba(168, 85, 247, 0.25);
+        color: #e9d5ff;
+        border: 1px solid rgba(168, 85, 247, 0.5);
+    }
+
+    /* Recurrence Settings Box */
+    .recurrence-box {
+        background: rgba(168, 85, 247, 0.05);
+        border: 1px solid rgba(168, 85, 247, 0.25);
+        border-radius: 10px;
+        padding: 1.1rem;
+        margin-bottom: 1.25rem;
     }
 
     /* Switch toggle styling */
@@ -139,159 +211,458 @@
         color: white;
         box-shadow: 0 0 10px var(--danger-glow);
     }
+
+    /* Category Badges for Unified Table */
+    .badge-cat {
+        display: inline-block;
+        padding: 0.25rem 0.55rem;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 0.8rem;
+        line-height: 1.2;
+    }
+    .badge-cat-private {
+        background: rgba(16, 185, 129, 0.15);
+        border: 1px solid rgba(16, 185, 129, 0.4);
+        color: #34d399;
+    }
+    .badge-cat-assoc {
+        background: rgba(14, 165, 233, 0.15);
+        border: 1px solid rgba(14, 165, 233, 0.4);
+        color: #38bdf8;
+    }
+    .badge-cat-bod {
+        background: rgba(168, 85, 247, 0.15);
+        border: 1px solid rgba(168, 85, 247, 0.4);
+        color: #c084fc;
+    }
+    .badge-cat-social {
+        background: rgba(244, 114, 182, 0.15);
+        border: 1px solid rgba(244, 114, 182, 0.4);
+        color: #f472b6;
+    }
+    .badge-cat-maint {
+        background: rgba(245, 158, 11, 0.15);
+        border: 1px solid rgba(245, 158, 11, 0.4);
+        color: #fbbf24;
+    }
+    .badge-cat-comm {
+        background: rgba(59, 130, 246, 0.15);
+        border: 1px solid rgba(59, 130, 246, 0.4);
+        color: #93c5fd;
+    }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="dashboard-grid">
-    <!-- Left Panel: Reserve Form -->
+    <!-- Left Column: Unified Creation Form -->
     <div class="forms-panel">
         <div class="glass-card">
             <h2>
-                <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
                 </svg>
-                Reserve Clubhouse
+                <span id="formHeaderTitle">Reserve Clubhouse</span>
             </h2>
+
+            <!-- Top Segmented Toggle: Booking Type -->
+            <div class="booking-type-toggle" id="bookingTypeToggleBar">
+                <button type="button" id="togglePrivateBtn" class="booking-toggle-btn active" onclick="setBookingMode('private')">
+                    🏡 Private Reservation
+                </button>
+                {% if can_schedule_hoa %}
+                <button type="button" id="toggleHoaBtn" class="booking-toggle-btn" onclick="setBookingMode('hoa')">
+                    🏛️ HOA / Community Event
+                </button>
+                {% endif %}
+            </div>
+
             <form id="reserveForm" action="/reservations" method="POST">
-                <div class="form-group autocomplete-wrapper" id="propertyGroup" style="transition: opacity 0.3s ease;">
-                    <label for="addressLookup">Search & Select Property (Address or Owner)</label>
-                    <input type="text" id="addressLookup" autocomplete="off" placeholder="Type name or address to search picklist..." required style="margin-bottom: 0.5rem;">
-                    <input type="hidden" id="property_id" name="property_id" required>
-                    
-                    <select id="propertySelect" class="form-control" style="width: 100%; padding: 0.6rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); cursor: pointer; font-size: 0.9rem;">
-                        <option value="" disabled selected>-- Select Property from Picklist --</option>
-                        {% if properties %}
-                            {% for prop in properties %}
-                                <option value="{{ prop.property_id }}" data-address="{{ prop.address }}" data-owner="{{ prop.owner_name or '' }}">
-                                    {{ prop.address }} {% if prop.owner_name %}({{ prop.owner_name }}){% endif %}
-                                </option>
-                            {% endfor %}
-                        {% endif %}
-                    </select>
+                <!-- Hidden state controls -->
+                <input type="hidden" id="booking_type" name="booking_type" value="private">
+                <input type="hidden" id="schedule_type" name="schedule_type" value="single">
 
-                    <div id="suggestionsList" class="suggestions-list"></div>
-                </div>
+                <!-- ==================== PRIVATE RESERVATION FIELDS ==================== -->
+                <div id="privateFieldsContainer">
+                    <!-- Property Search & Select -->
+                    <div class="form-group autocomplete-wrapper" id="propertyGroup" style="margin-bottom: 1.25rem;">
+                        <label for="addressLookup">Search & Select Property (Address or Owner)</label>
+                        <input type="text" id="addressLookup" autocomplete="off" placeholder="Type name or address to search picklist..." required style="margin-bottom: 0.5rem; width: 100%;">
+                        <input type="hidden" id="property_id" name="property_id" required>
+                        
+                        <select id="propertySelect" class="form-control" style="width: 100%; padding: 0.6rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); cursor: pointer; font-size: 0.9rem;">
+                            <option value="" disabled selected>-- Select Property from Picklist --</option>
+                            {% if properties %}
+                                {% for prop in properties %}
+                                    <option value="{{ prop.property_id }}" data-address="{{ prop.address }}" data-owner="{{ prop.owner_name or '' }}">
+                                        {{ prop.address }} {% if prop.owner_name %}({{ prop.owner_name }}){% endif %}
+                                    </option>
+                                {% endfor %}
+                            {% endif %}
+                        </select>
+                        <div id="suggestionsList" class="suggestions-list"></div>
+                    </div>
 
-                <div class="form-group" style="margin-bottom: 1.25rem;">
-                    <label for="event_type">Event Type</label>
-                    <select id="event_type" name="event_type" class="form-control" onchange="onEventTypeChange()" required style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem; cursor: pointer;">
-                        <option value="Private Event" selected>Private Event</option>
-                        <option value="Community Organization">Community Organization</option>
-                        {% if session.get('role', 'ManagementCo')|lower in ['managementco', 'sysadmin', 'secretary', 'management'] %}
-                            <option value="HOA Event">HOA Event (BoD / Admin)</option>
-                        {% endif %}
-                    </select>
-                </div>
+                    <!-- Private Event Type Picklist -->
+                    <div class="form-group" id="privateEventTypeGroup" style="margin-bottom: 1.25rem;">
+                        <label for="event_type">Event Type</label>
+                        <select id="event_type" name="event_type" class="form-control" onchange="onEventTypeChange()" required style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem; cursor: pointer;">
+                            <option value="Private Event" selected>Private Event</option>
+                            <option value="Community Event">Community Event</option>
+                        </select>
+                    </div>
 
-                <div class="form-group">
-                    <label for="reservation_date">Reservation Date</label>
-                    <input type="date" id="reservation_date" name="reservation_date" required>
-                </div>
+                    <!-- Single Date Picker for Private Booking -->
+                    <div class="form-group" id="privateDateGroup" style="margin-bottom: 1.25rem;">
+                        <label for="reservation_date">Reservation Date *</label>
+                        <input type="date" id="reservation_date" name="reservation_date" required style="width: 100%;">
+                    </div>
 
-                <div class="form-group" id="blocksGroup" style="transition: opacity 0.3s ease;">
-                    <label>Select Reservation Time Block(s)</label>
-                    <div class="blocks-container" id="blocksContainer" 
-                         data-single-fee="{{ '%.2f'|format(fee_config.single_block_fee|float) if fee_config is defined and fee_config.single_block_fee is defined else '15.00' }}"
-                         data-multi-fee="{{ '%.2f'|format(fee_config.multi_block_fee|float) if fee_config is defined and fee_config.multi_block_fee is defined else '30.00' }}"
-                         data-setup-fee="{{ '%.2f'|format(fee_config.early_setup_fee|float) if fee_config is defined and fee_config.early_setup_fee is defined else '15.00' }}"
-                         style="display: flex; flex-direction: column; gap: 0.75rem; margin-top: 0.5rem; margin-bottom: 1.25rem;">
-                        {% if blocks_list %}
-                            {% for block in blocks_list %}
-                                <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.75rem 1rem; border-radius: 8px; cursor: pointer; transition: all 0.2s ease;">
+                    <!-- Maintenance Door Selection (if selected in private dropdown) -->
+                    <div class="form-group" id="doorGroup" style="display: none; margin-bottom: 1.25rem;">
+                        <label for="door_id">Door Selection *</label>
+                        <select id="door_id" name="door_id" class="form-control" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem; cursor: pointer;">
+                            {% if doors %}
+                                {% for door in doors %}
+                                    <option value="{{ door.door_id }}" {% if default_door_id is defined and door.door_id == default_door_id %}selected{% endif %}>
+                                        {{ door.door_desc }} (Door #{{ door.door_no }})
+                                    </option>
+                                {% endfor %}
+                            {% else %}
+                                <option value="3" selected>Clubhouse Door, Front (Door #1)</option>
+                            {% endif %}
+                        </select>
+                    </div>
+
+                    <!-- Maintenance Vendor Name (if selected in private dropdown) -->
+                    <div class="form-group" id="vendorGroup" style="display: none; margin-bottom: 1.25rem;">
+                        <label for="vendor_name">Vendor Name *</label>
+                        <input type="text" id="vendor_name" name="vendor_name" placeholder="e.g., Acme Locksmith, Pool Tech Services" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem;">
+                    </div>
+
+                    <!-- Maintenance Custom Time Window -->
+                    <div class="form-group" id="customTimeGroup" style="display: none; margin-bottom: 1.25rem;">
+                        <label style="display: block; margin-bottom: 0.4rem; font-weight: 500;">Maintenance Time Window *</label>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem;">Start Time</span>
+                                <input type="time" id="from_time" name="from_time" value="08:00" class="form-control" style="width: 100%; padding: 0.65rem 0.75rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem;">
+                            </div>
+                            <div>
+                                <span style="font-size: 0.8rem; color: var(--text-secondary); display: block; margin-bottom: 0.25rem;">End Time</span>
+                                <input type="time" id="to_time" name="to_time" value="12:00" class="form-control" style="width: 100%; padding: 0.65rem 0.75rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem;">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Brief Description (for Maintenance / Events) -->
+                    <div class="form-group" id="descriptionGroup" style="display: none; margin-bottom: 1.25rem;">
+                        <label for="event_description">Brief Description</label>
+                        <textarea id="event_description" name="event_description" rows="2" placeholder="e.g., Annual lock inspection and sensor calibration" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.95rem; resize: vertical;"></textarea>
+                    </div>
+
+                    <!-- Private Time Blocks -->
+                    <div class="form-group" id="blocksGroup" style="transition: opacity 0.3s ease;">
+                        <label>Select Reservation Time Block(s)</label>
+                        <div class="blocks-container" id="blocksContainer" 
+                             data-single-fee="{{ '%.2f'|format(fee_config.single_block_fee|float) if fee_config is defined and fee_config.single_block_fee is defined else '15.00' }}"
+                             data-multi-fee="{{ '%.2f'|format(fee_config.multi_block_fee|float) if fee_config is defined and fee_config.multi_block_fee is defined else '30.00' }}"
+                             data-setup-fee="{{ '%.2f'|format(fee_config.early_setup_fee|float) if fee_config is defined and fee_config.early_setup_fee is defined else '15.00' }}"
+                             style="display: flex; flex-direction: column; gap: 0.75rem; margin-top: 0.5rem; margin-bottom: 1.25rem;">
+                            {% if blocks_list %}
+                                {% for block in blocks_list %}
+                                    <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.75rem 1rem; border-radius: 8px; cursor: pointer;">
+                                        <div>
+                                            <strong style="display: block; color: var(--text-primary);">{{ block.block_name }}</strong>
+                                            <span style="font-size: 0.85rem; color: var(--text-secondary);">
+                                                {{ block.start_time.strftime('%H:%M') if block.start_time.strftime else block.start_time }} – {{ block.end_time.strftime('%H:%M') if block.end_time.strftime else block.end_time }}
+                                            </span>
+                                        </div>
+                                        <input type="checkbox" name="blocks" value="{{ block.block_key }}" onchange="updateCalculatedFee()" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                                    </label>
+                                {% endfor %}
+                            {% else %}
+                                <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.75rem 1rem; border-radius: 8px; cursor: pointer;">
                                     <div>
-                                        <strong style="display: block; color: var(--text-primary);">{{ block.block_name }}</strong>
-                                        <span style="font-size: 0.85rem; color: var(--text-secondary);">
-                                            {{ block.start_time.strftime('%H:%M') if block.start_time.strftime else block.start_time }} – {{ block.end_time.strftime('%H:%M') if block.end_time.strftime else block.end_time }}
-                                        </span>
+                                        <strong style="display: block; color: var(--text-primary);">Block 1: Morning</strong>
+                                        <span style="font-size: 0.85rem; color: var(--text-secondary);">08:00 – 12:00</span>
                                     </div>
-                                    <input type="checkbox" name="blocks" value="{{ block.block_key }}" onchange="updateCalculatedFee()" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                                    <input type="checkbox" name="blocks" value="block1" onchange="updateCalculatedFee()" style="width: 18px; height: 18px; accent-color: var(--primary);">
                                 </label>
-                            {% endfor %}
-                        {% else %}
-                            <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.75rem 1rem; border-radius: 8px; cursor: pointer;">
-                                <div>
-                                    <strong style="display: block; color: var(--text-primary);">Block 1: Morning</strong>
-                                    <span style="font-size: 0.85rem; color: var(--text-secondary);">08:00 – 12:00</span>
-                                </div>
-                                <input type="checkbox" name="blocks" value="block1" onchange="updateCalculatedFee()" style="width: 18px; height: 18px; accent-color: var(--primary);">
-                            </label>
-                            <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.75rem 1rem; border-radius: 8px; cursor: pointer;">
-                                <div>
-                                    <strong style="display: block; color: var(--text-primary);">Block 2: Afternoon</strong>
-                                    <span style="font-size: 0.85rem; color: var(--text-secondary);">13:00 – 17:00</span>
-                                </div>
-                                <input type="checkbox" name="blocks" value="block2" onchange="updateCalculatedFee()" style="width: 18px; height: 18px; accent-color: var(--primary);">
-                            </label>
-                            <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.75rem 1rem; border-radius: 8px; cursor: pointer;">
-                                <div>
-                                    <strong style="display: block; color: var(--text-primary);">Block 3: Evening</strong>
-                                    <span style="font-size: 0.85rem; color: var(--text-secondary);">18:00 – 23:00</span>
-                                </div>
-                                <input type="checkbox" name="blocks" value="block3" onchange="updateCalculatedFee()" style="width: 18px; height: 18px; accent-color: var(--primary);">
-                            </label>
-                        {% endif %}
+                                <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.75rem 1rem; border-radius: 8px; cursor: pointer;">
+                                    <div>
+                                        <strong style="display: block; color: var(--text-primary);">Block 2: Afternoon</strong>
+                                        <span style="font-size: 0.85rem; color: var(--text-secondary);">13:00 – 17:00</span>
+                                    </div>
+                                    <input type="checkbox" name="blocks" value="block2" onchange="updateCalculatedFee()" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                                </label>
+                                <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.75rem 1rem; border-radius: 8px; cursor: pointer;">
+                                    <div>
+                                        <strong style="display: block; color: var(--text-primary);">Block 3: Evening</strong>
+                                        <span style="font-size: 0.85rem; color: var(--text-secondary);">18:00 – 23:00</span>
+                                    </div>
+                                    <input type="checkbox" name="blocks" value="block3" onchange="updateCalculatedFee()" style="width: 18px; height: 18px; accent-color: var(--primary);">
+                                </label>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <!-- Private Pricing Card -->
+                    <div class="pricing-summary-card" id="privatePricingCard" style="background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.3); padding: 0.75rem 1rem; border-radius: 8px; margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <span style="font-size: 0.85rem; color: var(--text-secondary); display: block;">Reservation Fee Rate</span>
+                            <span id="rateSummaryText" style="font-size: 0.75rem; color: var(--text-secondary);">
+                                ${{ "%.2f"|format(fee_config.single_block_fee|float) if fee_config is defined and fee_config.single_block_fee is defined else "15.00" }} for 1 block | ${{ "%.2f"|format(fee_config.multi_block_fee|float) if fee_config is defined and fee_config.multi_block_fee is defined else "30.00" }} for 2+ blocks
+                            </span>
+                        </div>
+                        <div style="text-align: right;">
+                            <strong style="font-size: 1.25rem; color: #818cf8;">$<span id="feeDisplay">0.00</span></strong>
+                        </div>
+                    </div>
+
+                    <!-- Early Set-up Switch -->
+                    <div class="toggle-group" id="earlySetupGroup" style="transition: opacity 0.3s ease;">
+                        <div>
+                            <span style="display: block; font-weight: 500;">Request Early Set-up</span>
+                            <span id="earlySetupHelp" style="font-size: 0.75rem; color: var(--text-secondary); display: block;">Allowed only if no prior 24h reservations exist</span>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" name="early_setup" id="earlySetupInput" onchange="updateCalculatedFee()">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <!-- Payment Made Switch -->
+                    <div class="toggle-group" id="paymentMadeGroup" style="transition: opacity 0.3s ease;">
+                        <span>Payment Made</span>
+                        <label class="switch">
+                            <input type="checkbox" name="payment_made" id="paymentMadeInput">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <!-- Deposit on File Switch -->
+                    <div class="toggle-group" id="depositOnFileGroup" style="transition: opacity 0.3s ease;">
+                        <span>Deposit on File</span>
+                        <label class="switch">
+                            <input type="checkbox" name="deposit_on_file" id="depositInput">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <!-- Rental Agreement Received Switch -->
+                    <div class="toggle-group" id="agreementReceivedGroup" style="transition: opacity 0.3s ease;">
+                        <span>Rental Agreement Received</span>
+                        <label class="switch">
+                            <input type="checkbox" name="agreement_received" id="agreementInput">
+                            <span class="slider"></span>
+                        </label>
                     </div>
                 </div>
 
-                <div class="pricing-summary-card" style="background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.3); padding: 0.75rem 1rem; border-radius: 8px; margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center;">
-                    <div>
-                        <span style="font-size: 0.85rem; color: var(--text-secondary); display: block;">Reservation Fee Rate</span>
-                        <span id="rateSummaryText" style="font-size: 0.75rem; color: var(--text-secondary);">
-                            ${{ "%.2f"|format(fee_config.single_block_fee|float) if fee_config is defined and fee_config.single_block_fee is defined else "15.00" }} for 1 block | ${{ "%.2f"|format(fee_config.multi_block_fee|float) if fee_config is defined and fee_config.multi_block_fee is defined else "30.00" }} for 2+ blocks
-                        </span>
+                <!-- ==================== HOA / COMMUNITY EVENT FIELDS ==================== -->
+                <div id="hoaFieldsContainer" style="display: none;">
+                    <!-- Schedule Mode: Single Event vs Recurring Series -->
+                    <div class="schedule-type-toggle">
+                        <div class="schedule-option active" id="optSingle" onclick="setScheduleMode('single')">
+                            📅 Single Event
+                        </div>
+                        <div class="schedule-option" id="optRecurring" onclick="setScheduleMode('recurring')">
+                            🔄 Recurring Series
+                        </div>
                     </div>
-                    <div style="text-align: right;">
-                        <strong style="font-size: 1.25rem; color: #818cf8;">$<span id="feeDisplay">0.00</span></strong>
+
+                    <!-- Required Event Type Selector (Exact 4 HOA Subtypes) -->
+                    <div class="form-group" style="margin-bottom: 1.25rem;">
+                        <label for="hoa_event_type" style="font-weight: 600; color: #d8b4fe;">Event Type *</label>
+                        <select id="hoa_event_type" class="form-control" onchange="onHoaEventTypeChange()" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid rgba(168, 85, 247, 0.4); color: #ffffff; font-size: 0.95rem; cursor: pointer;">
+                            <option value="Association Business" selected>Association Business</option>
+                            <option value="Board of Directors">Board of Directors</option>
+                            <option value="Social Event">Social Event</option>
+                            <option value="Maintenance">Maintenance</option>
+                        </select>
+                    </div>
+
+                    <!-- Door Selection (for HOA Maintenance) -->
+                    <div class="form-group" id="hoaDoorGroup" style="display: none; margin-bottom: 1.25rem;">
+                        <label for="hoa_door_id">Door Selection *</label>
+                        <select id="hoa_door_id" class="form-control" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: #ffffff; font-size: 0.95rem; cursor: pointer;">
+                            {% if doors %}
+                                {% for door in doors %}
+                                    <option value="{{ door.door_id }}" {% if default_door_id is defined and door.door_id == default_door_id %}selected{% endif %}>
+                                        {{ door.door_desc }} (Door #{{ door.door_no }})
+                                    </option>
+                                {% endfor %}
+                            {% else %}
+                                <option value="3" selected>Clubhouse Door, Front (Door #1)</option>
+                            {% endif %}
+                        </select>
+                    </div>
+
+                    <!-- Vendor Name (for HOA Maintenance) -->
+                    <div class="form-group" id="hoaVendorGroup" style="display: none; margin-bottom: 1.25rem;">
+                        <label for="hoa_vendor_name">Vendor Name *</label>
+                        <input type="text" id="hoa_vendor_name" placeholder="e.g., Acme Locksmith, Pool Tech Services" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: #ffffff; font-size: 0.95rem;">
+                    </div>
+
+                    <!-- Event Name -->
+                    <div class="form-group" id="hoaEventNameGroup" style="margin-bottom: 1.25rem;">
+                        <label for="hoa_event_name" style="font-weight: 500;">Event Name *</label>
+                        <input type="text" id="hoa_event_name" placeholder="e.g., Annual Budget Meeting, Neighborhood BBQ, AC Service" style="width: 100%; padding: 0.75rem 1rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: #ffffff; font-size: 0.95rem;">
+                    </div>
+
+                    <!-- Single Date Picker for HOA Event -->
+                    <div class="form-group" id="hoaSingleDateGroup" style="margin-bottom: 1.25rem;">
+                        <label for="hoa_reservation_date" style="font-weight: 500;">Event Date *</label>
+                        <input type="date" id="hoa_reservation_date" style="width: 100%;">
+                    </div>
+
+                    <!-- Recurring Event Options Panel -->
+                    <div class="recurrence-box" id="hoaRecurringPanel" style="display: none;">
+                        <h4 style="margin-top: 0; margin-bottom: 0.85rem; color: #d8b4fe; font-size: 0.95rem; display: flex; align-items: center; gap: 0.4rem;">
+                            <svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                            </svg>
+                            Recurring Pattern Settings
+                        </h4>
+
+                        <div class="form-group" style="margin-bottom: 0.85rem;">
+                            <label for="recurrence_type">Pattern Type</label>
+                            <select id="recurrence_type" name="recurrence_type" class="form-control" onchange="onRecurrencePatternChange()" style="width: 100%; padding: 0.6rem 0.85rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: #ffffff;">
+                                <option value="nth_weekday" selected>Nth Weekday of Month (e.g., 2nd Thursday, 4th Tuesday)</option>
+                                <option value="weekly">Weekly (e.g., Every Thursday)</option>
+                                <option value="day_of_month">Specific Day of Month (e.g., 15th of every month)</option>
+                            </select>
+                        </div>
+
+                        <!-- Nth Weekday Selectors -->
+                        <div class="grid-2col" id="nthWeekdayGroup" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 0.85rem;">
+                            <div>
+                                <label for="ordinal">Occurrence</label>
+                                <select id="ordinal" name="ordinal" class="form-control" onchange="updateRecurrencePreview()" style="width: 100%; padding: 0.6rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: #ffffff;">
+                                    <option value="1">1st</option>
+                                    <option value="2" selected>2nd</option>
+                                    <option value="3">3rd</option>
+                                    <option value="4">4th</option>
+                                    <option value="5">Last</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="day_of_week">Day of Week</label>
+                                <select id="day_of_week" name="day_of_week" class="form-control" onchange="updateRecurrencePreview()" style="width: 100%; padding: 0.6rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: #ffffff;">
+                                    <option value="0">Monday</option>
+                                    <option value="1">Tuesday</option>
+                                    <option value="2">Wednesday</option>
+                                    <option value="3" selected>Thursday</option>
+                                    <option value="4">Friday</option>
+                                    <option value="5">Saturday</option>
+                                    <option value="6">Sunday</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Specific Day of Month Input -->
+                        <div class="form-group" id="dayOfMonthGroup" style="display: none; margin-bottom: 0.85rem;">
+                            <label for="day_of_month">Day of Month (1 - 31)</label>
+                            <input type="number" id="day_of_month" name="day_of_month" value="15" min="1" max="31" onchange="updateRecurrencePreview()" style="width: 100%;">
+                        </div>
+
+                        <div class="grid-2col" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                            <div>
+                                <label for="start_date">Start Date</label>
+                                <input type="date" id="start_date" name="start_date" onchange="updateRecurrencePreview()" style="width: 100%;">
+                            </div>
+                            <div>
+                                <label for="occurrences">Series Length (# Months)</label>
+                                <input type="number" id="occurrences" name="occurrences" value="6" min="1" max="24" onchange="updateRecurrencePreview()" style="width: 100%;">
+                            </div>
+                        </div>
+
+                        <div id="recurrencePreviewText" style="font-size: 0.8rem; color: #c084fc; margin-top: 0.75rem; font-weight: 500;">
+                            Preview: Schedules 6 events on the 2nd Thursday of each month.
+                        </div>
+                    </div>
+
+                    <!-- HOA Time Blocks Selection with Select All -->
+                    <div class="form-group" id="hoaBlocksGroup" style="margin-bottom: 1.25rem;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                            <label style="margin-bottom: 0; font-weight: 500;">Reservation Time Block(s)</label>
+                            <button type="button" class="btn btn-secondary" onclick="toggleSelectAllHoaBlocks()" style="padding: 0.2rem 0.55rem; font-size: 0.75rem; background: rgba(168, 85, 247, 0.15); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); border-radius: 4px; cursor: pointer;">
+                                Select All (Full Day)
+                            </button>
+                        </div>
+                        <div class="blocks-container" id="hoaBlocksContainer" style="display: flex; flex-direction: column; gap: 0.6rem;">
+                            {% if blocks_list %}
+                                {% for block in blocks_list %}
+                                    <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.65rem 0.85rem; border-radius: 8px; cursor: pointer;">
+                                        <div>
+                                            <strong style="display: block; color: var(--text-primary); font-size: 0.9rem;">{{ block.block_name }}</strong>
+                                            <span style="font-size: 0.8rem; color: var(--text-secondary);">
+                                                {{ block.start_time.strftime('%H:%M') if block.start_time.strftime else block.start_time }} – {{ block.end_time.strftime('%H:%M') if block.end_time.strftime else block.end_time }}
+                                            </span>
+                                        </div>
+                                        <input type="checkbox" name="hoa_blocks" value="{{ block.block_key }}" checked class="hoa-block-cb" style="width: 18px; height: 18px; accent-color: #a855f7;">
+                                    </label>
+                                {% endfor %}
+                            {% else %}
+                                <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.65rem 0.85rem; border-radius: 8px; cursor: pointer;">
+                                    <div>
+                                        <strong style="display: block; color: var(--text-primary); font-size: 0.9rem;">Block 1: Morning</strong>
+                                        <span style="font-size: 0.8rem; color: var(--text-secondary);">08:00 – 12:00</span>
+                                    </div>
+                                    <input type="checkbox" name="hoa_blocks" value="block1" checked class="hoa-block-cb" style="width: 18px; height: 18px; accent-color: #a855f7;">
+                                </label>
+                                <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.65rem 0.85rem; border-radius: 8px; cursor: pointer;">
+                                    <div>
+                                        <strong style="display: block; color: var(--text-primary); font-size: 0.9rem;">Block 2: Afternoon</strong>
+                                        <span style="font-size: 0.8rem; color: var(--text-secondary);">13:00 – 17:00</span>
+                                    </div>
+                                    <input type="checkbox" name="hoa_blocks" value="block2" checked class="hoa-block-cb" style="width: 18px; height: 18px; accent-color: #a855f7;">
+                                </label>
+                                <label class="block-card" style="display: flex; align-items: center; justify-content: space-between; background: rgba(255, 255, 255, 0.02); border: 1px solid var(--card-border); padding: 0.65rem 0.85rem; border-radius: 8px; cursor: pointer;">
+                                    <div>
+                                        <strong style="display: block; color: var(--text-primary); font-size: 0.9rem;">Block 3: Evening</strong>
+                                        <span style="font-size: 0.8rem; color: var(--text-secondary);">18:00 – 23:00</span>
+                                    </div>
+                                    <input type="checkbox" name="hoa_blocks" value="block3" checked class="hoa-block-cb" style="width: 18px; height: 18px; accent-color: #a855f7;">
+                                </label>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <!-- Short Description / Notes -->
+                    <div class="form-group" style="margin-bottom: 1.25rem;">
+                        <label for="hoa_event_description">Short Description / Notes</label>
+                        <textarea id="hoa_event_description" rows="3" placeholder="Brief details, agenda, or notes..." style="width: 100%; padding: 0.75rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: #ffffff; font-size: 0.95rem; resize: vertical;"></textarea>
+                    </div>
+
+                    <!-- HOA Board Precedence Pricing Card -->
+                    <div class="pricing-summary-card" id="hoaPricingCard" style="background: rgba(168, 85, 247, 0.1); border: 1px solid rgba(168, 85, 247, 0.3); padding: 0.85rem 1rem; border-radius: 8px; margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <span style="font-size: 0.85rem; color: #d8b4fe; display: block; font-weight: 600;">HOA Board Precedence</span>
+                            <span style="font-size: 0.75rem; color: var(--text-secondary);">Auto-displaces private booking conflicts on matching dates</span>
+                        </div>
+                        <div style="text-align: right;">
+                            <strong style="font-size: 1.25rem; color: #c084fc;">$0.00</strong>
+                        </div>
                     </div>
                 </div>
 
-                <div class="toggle-group" id="earlySetupGroup" style="transition: opacity 0.3s ease;">
-                    <div>
-                        <span style="display: block; font-weight: 500;">Request Early Set-up</span>
-                        <span id="earlySetupHelp" style="font-size: 0.75rem; color: var(--text-secondary); display: block;">Allowed only if no prior 24h reservations exist</span>
-                    </div>
-                    <label class="switch">
-                        <input type="checkbox" name="early_setup" id="earlySetupInput" onchange="updateCalculatedFee()">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <div class="toggle-group" id="paymentMadeGroup" style="transition: opacity 0.3s ease;">
-                    <span>Payment Made</span>
-                    <label class="switch">
-                        <input type="checkbox" name="payment_made" id="paymentMadeInput">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <div class="toggle-group" id="depositOnFileGroup" style="transition: opacity 0.3s ease;">
-                    <span>Deposit on File</span>
-                    <label class="switch">
-                        <input type="checkbox" name="deposit_on_file" id="depositInput">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <div class="toggle-group" id="agreementReceivedGroup" style="transition: opacity 0.3s ease;">
-                    <span>Rental Agreement Received</span>
-                    <label class="switch">
-                        <input type="checkbox" name="agreement_received" id="agreementInput">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <button type="submit" class="btn btn-primary">Book Reservation</button>
+                <!-- Submit Button -->
+                <button type="submit" id="submitBtn" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
+                    Book Reservation
+                </button>
             </form>
         </div>
     </div>
 
-    <!-- Right Panel: Reservations Registry -->
+    <!-- Right Column: Unified Registry Table -->
     <div class="list-panel">
         <div class="glass-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
                 <h2 style="margin-bottom: 0;">
-                    <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <svg width="22" height="22" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 v1m2 4a2 2 0 00-2-2m-2 3h.01M5.5 21h3m-3-4h3m-3-4h3m-3-4h3M9 4v3m4-3v3m1 4h6m-3-3v6"></path>
                     </svg>
                     Clubhouse Reservations Registry
@@ -300,56 +671,99 @@
                     <a href="{{ url_for('calendar_view') }}" class="btn btn-secondary" style="padding: 0.4rem 0.85rem; font-size: 0.85rem; background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.4); color: #a5b4fc; border-radius: 6px; text-decoration: none;">
                         📅 Calendar View
                     </a>
-                    {% if session.get('role', 'ManagementCo')|lower in ['managementco', 'sysadmin', 'secretary', 'management'] %}
-                    <a href="{{ url_for('hoa_reservations') }}" class="btn btn-secondary" style="padding: 0.4rem 0.85rem; font-size: 0.85rem; background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.4); color: #d8b4fe; border-radius: 6px; text-decoration: none;">
-                        + Schedule HOA Event
-                    </a>
-                    {% endif %}
                 </div>
             </div>
 
-            <div class="search-container">
-                <svg class="search-icon" width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                </svg>
-                <input type="text" class="search-input" id="searchReservations" placeholder="Search by Address or Owner..." onkeyup="filterReservations()">
+            <!-- Search Input + Compact Filter Control -->
+            <div style="display: flex; gap: 0.75rem; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap;">
+                <div class="search-container" style="flex: 2; min-width: 200px; margin-bottom: 0;">
+                    <svg class="search-icon" width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                    </svg>
+                    <input type="text" class="search-input" id="searchReservations" placeholder="Search by Address, Owner, Event, or Vendor..." onkeyup="filterReservations()">
+                </div>
+                <div style="flex: 1; min-width: 180px;">
+                    <select id="filterEventType" class="form-control" onchange="filterReservations()" style="width: 100%; padding: 0.7rem 0.85rem; border-radius: 8px; background: rgba(15, 17, 26, 0.95); border: 1px solid var(--card-border); color: var(--text-primary); font-size: 0.88rem; cursor: pointer;">
+                        <option value="all" selected>All Event Types</option>
+                        <option value="private">Private Reservations</option>
+                        <option value="community">Community Events</option>
+                        <option value="hoa_all">HOA Events (All)</option>
+                        <option value="Association Business">Association Business</option>
+                        <option value="Board of Directors">Board of Directors</option>
+                        <option value="Social Event">Social Event</option>
+                        <option value="Maintenance">Maintenance</option>
+                    </select>
+                </div>
             </div>
 
+            <!-- Unified Chronological Table -->
             <div class="table-responsive mobile-cards">
                 <table id="reservationsTable">
                     <thead>
                         <tr>
-                            <th>Address</th>
-                            <th>Owner Name</th>
+                            <th>Address / Venue</th>
+                            <th>Owner / Vendor</th>
                             <th>Date</th>
-                            <th>Event Type</th>
+                            <th>Category / Type</th>
                             <th>Timeslot</th>
                             <th>Fee</th>
                             <th>Early Setup</th>
-                            <th>Payment Status</th>
-                            <th>Deposit Status</th>
-                            <th>Agreement Status</th>
+                            <th>Payment</th>
+                            <th>Deposit</th>
+                            <th>Agreement</th>
                             <th style="text-align: right;">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% if reservations %}
                             {% for res in reservations %}
-                                <tr>
-                                    <td data-label="Address"><span class="address-badge">{{ res.address }}</span></td>
-                                    <td data-label="Owner Name"><span class="owner-name">{% if res.owner_name %}{{ res.owner_name }}{% else %}<em style="color:var(--text-secondary);">None</em>{% endif %}</span></td>
-                                    <td data-label="Date"><strong>{{ res.reservation_date.strftime('%Y-%m-%d') if res.reservation_date.strftime else res.reservation_date }}</strong></td>
-                                    <td data-label="Event Type">
-                                        {% if res.event_type == 'HOA Event' %}
-                                            <span class="badge-warning" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.4); color: #d8b4fe; padding: 0.25rem 0.5rem; border-radius: 6px; font-weight: 600; font-size: 0.8rem;">HOA Event</span>
+                                {% set res_type = res.event_type or 'Private Event' %}
+                                {% set is_hoa_item = res_type in ['HOA Event', 'Association Business', 'Board of Directors', 'Social Event', 'Maintenance'] %}
+                                <tr data-event-type="{{ res_type }}" data-search="{{ res.address }} {{ res.owner_name or '' }} {{ res.vendor_name or '' }} {{ res.event_name or '' }} {{ res.door_desc or '' }}">
+                                    <td data-label="Address / Venue">
+                                        <span class="address-badge">
+                                            {% if res_type == 'Maintenance' %}
+                                                🔧 {{ res.door_desc or res.address or 'Clubhouse Facility' }}
+                                            {% else %}
+                                                {{ res.address }}
+                                            {% endif %}
+                                        </span>
+                                    </td>
+                                    <td data-label="Owner / Vendor">
+                                        <span class="owner-name">
+                                            {% if res_type == 'Maintenance' %}
+                                                <strong style="color: #fbbf24;">{{ res.vendor_name or res.event_name or 'Facility Vendor' }}</strong>
+                                            {% elif res.owner_name %}
+                                                {{ res.owner_name }}
+                                            {% else %}
+                                                <em style="color:var(--text-secondary);">None</em>
+                                            {% endif %}
+                                        </span>
+                                    </td>
+                                    <td data-label="Date">
+                                        <strong>{{ res.reservation_date.strftime('%Y-%m-%d') if res.reservation_date.strftime else res.reservation_date }}</strong>
+                                    </td>
+                                    <td data-label="Category / Type">
+                                        {% if res_type == 'Association Business' %}
+                                            <span class="badge-cat badge-cat-assoc">Association Business</span>
+                                            {% if res.event_name %}<br><small style="color: #38bdf8; font-weight: 500;">{{ res.event_name }}</small>{% endif %}
+                                        {% elif res_type == 'Board of Directors' or res_type == 'HOA Event' %}
+                                            <span class="badge-cat badge-cat-bod">{% if res_type == 'HOA Event' %}HOA Event{% else %}Board of Directors{% endif %}</span>
                                             {% if res.event_name %}<br><small style="color: #d8b4fe; font-weight: 500;">{{ res.event_name }}</small>{% endif %}
-                                        {% elif res.event_type == 'Community Organization' %}
-                                            <span class="badge-success" style="background: rgba(59, 130, 246, 0.15); border-color: rgba(59, 130, 246, 0.4); color: #93c5fd; padding: 0.25rem 0.5rem; border-radius: 6px; font-weight: 600; font-size: 0.8rem;">Community</span>
+                                        {% elif res_type == 'Social Event' %}
+                                            <span class="badge-cat badge-cat-social">Social Event</span>
+                                            {% if res.event_name %}<br><small style="color: #f472b6; font-weight: 500;">{{ res.event_name }}</small>{% endif %}
+                                        {% elif res_type == 'Maintenance' %}
+                                            <span class="badge-cat badge-cat-maint">Maintenance</span>
+                                            {% if res.vendor_name or res.event_name %}<br><small style="color: #fbbf24; font-weight: 500;">{{ res.vendor_name or res.event_name }}</small>{% endif %}
+                                            {% if res.door_desc %}<br><small style="color: var(--text-secondary); font-size: 0.75rem;">🚪 {{ res.door_desc }}</small>{% endif %}
+                                        {% elif res_type == 'Community Organization' or res_type == 'Community Event' %}
+                                            <span class="badge-cat badge-cat-comm">Community</span>
                                         {% else %}
-                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">Private</span>
+                                            <span class="badge-cat badge-cat-private">Private</span>
                                         {% endif %}
                                         {% if res.reschedule_required %}
-                                            <span class="badge-danger" style="margin-left: 0.3rem; padding: 0.2rem 0.4rem; border-radius: 6px; font-weight: 600; font-size: 0.75rem;" title="Displaced by HOA Event - Fee Refund Due">Reschedule Required</span>
+                                            <br><span class="badge-danger" style="margin-top: 0.25rem; display: inline-block; padding: 0.2rem 0.4rem; border-radius: 6px; font-weight: 600; font-size: 0.72rem;" title="Displaced by HOA Event - Fee Refund Due">⚠️ Reschedule Required</span>
                                         {% endif %}
                                     </td>
                                     <td data-label="Timeslot">
@@ -363,50 +777,64 @@
                                         {% endif %}
                                     </td>
                                     <td data-label="Fee">
-                                        <strong style="color: #818cf8;">${{ "%.2f"|format((res.fee if res.fee is defined and res.fee is not none else 15.0)|float) }}</strong>
+                                        <strong style="color: #818cf8;">${{ "%.2f"|format((res.fee if res.fee is defined and res.fee is not none else 0.0 if is_hoa_item else 15.0)|float) }}</strong>
                                     </td>
                                     <td data-label="Early Setup">
-                                        {% if res.early_setup is defined and res.early_setup %}
+                                        {% if is_hoa_item %}
+                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">N/A</span>
+                                        {% elif res.early_setup is defined and res.early_setup %}
                                             <span class="badge-success">Early Setup</span>
                                         {% else %}
                                             <span style="color: var(--text-secondary); font-size: 0.85rem;">Standard</span>
                                         {% endif %}
                                     </td>
-                                    <td data-label="Payment Status">
-                                        <form action="/reservations/toggle_payment/{{ res.reservation_id }}" method="POST" class="toggle-form">
-                                            <input type="hidden" name="current_value" value="{{ 'true' if res.payment_made else 'false' }}">
-                                            <button type="submit" class="badge-btn">
-                                                {% if res.payment_made %}
-                                                    <span class="badge-success">Paid</span>
-                                                {% else %}
-                                                    <span class="badge-danger">Unpaid</span>
-                                                {% endif %}
-                                            </button>
-                                        </form>
+                                    <td data-label="Payment">
+                                        {% if is_hoa_item %}
+                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">N/A</span>
+                                        {% else %}
+                                            <form action="/reservations/toggle_payment/{{ res.reservation_id }}" method="POST" class="toggle-form">
+                                                <input type="hidden" name="current_value" value="{{ 'true' if res.payment_made else 'false' }}">
+                                                <button type="submit" class="badge-btn">
+                                                    {% if res.payment_made %}
+                                                        <span class="badge-success">Paid</span>
+                                                    {% else %}
+                                                        <span class="badge-danger">Unpaid</span>
+                                                    {% endif %}
+                                                </button>
+                                            </form>
+                                        {% endif %}
                                     </td>
-                                    <td data-label="Deposit Status">
-                                        <form action="/reservations/toggle_deposit/{{ res.reservation_id }}" method="POST" class="toggle-form">
-                                            <input type="hidden" name="current_value" value="{{ 'true' if res.deposit_on_file else 'false' }}">
-                                            <button type="submit" class="badge-btn">
-                                                {% if res.deposit_on_file %}
-                                                    <span class="badge-success">On File</span>
-                                                {% else %}
-                                                    <span class="badge-danger">None</span>
-                                                {% endif %}
-                                            </button>
-                                        </form>
+                                    <td data-label="Deposit">
+                                        {% if is_hoa_item %}
+                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">N/A</span>
+                                        {% else %}
+                                            <form action="/reservations/toggle_deposit/{{ res.reservation_id }}" method="POST" class="toggle-form">
+                                                <input type="hidden" name="current_value" value="{{ 'true' if res.deposit_on_file else 'false' }}">
+                                                <button type="submit" class="badge-btn">
+                                                    {% if res.deposit_on_file %}
+                                                        <span class="badge-success">On File</span>
+                                                    {% else %}
+                                                        <span class="badge-danger">None</span>
+                                                    {% endif %}
+                                                </button>
+                                            </form>
+                                        {% endif %}
                                     </td>
-                                    <td data-label="Agreement Status">
-                                        <form action="/reservations/toggle_agreement/{{ res.reservation_id }}" method="POST" class="toggle-form">
-                                            <input type="hidden" name="current_value" value="{{ 'true' if res.agreement_received else 'false' }}">
-                                            <button type="submit" class="badge-btn">
-                                                {% if res.agreement_received %}
-                                                    <span class="badge-success">Received</span>
-                                                {% else %}
-                                                    <span class="badge-danger">Pending</span>
-                                                {% endif %}
-                                            </button>
-                                        </form>
+                                    <td data-label="Agreement">
+                                        {% if is_hoa_item %}
+                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">N/A</span>
+                                        {% else %}
+                                            <form action="/reservations/toggle_agreement/{{ res.reservation_id }}" method="POST" class="toggle-form">
+                                                <input type="hidden" name="current_value" value="{{ 'true' if res.agreement_received else 'false' }}">
+                                                <button type="submit" class="badge-btn">
+                                                    {% if res.agreement_received %}
+                                                        <span class="badge-success">Received</span>
+                                                    {% else %}
+                                                        <span class="badge-danger">Pending</span>
+                                                    {% endif %}
+                                                </button>
+                                            </form>
+                                        {% endif %}
                                     </td>
                                     <td data-label="Actions" style="text-align: right;">
                                         <form action="/reservations/delete/{{ res.reservation_id }}" method="POST" style="display:inline;" onsubmit="return confirm('Are you sure you want to cancel this reservation?');">
@@ -423,6 +851,22 @@
                     </tbody>
                 </table>
             </div>
+
+            <!-- Reservations Pagination Controls -->
+            <div class="pagination-container" id="resPagination">
+                <div class="pagination-info" id="resPaginationInfo">
+                    Showing <strong>1 - {{ [reservations|length, 20]|min }}</strong> of <strong>{{ reservations|length }}</strong> reservations
+                </div>
+                <div class="pagination-nav">
+                    <button type="button" class="pagination-btn" id="resPrevBtn" onclick="changeResPage(-1)" disabled>
+                        &larr; Previous
+                    </button>
+                    <span class="pagination-page-indicator" id="resPageIndicator">Page 1 of 1</span>
+                    <button type="button" class="pagination-btn" id="resNextBtn" onclick="changeResPage(1)">
+                        Next &rarr;
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -430,6 +874,235 @@
 
 {% block scripts %}
 <script>
+    let currentBookingMode = 'private';
+
+    function setBookingMode(mode) {
+        currentBookingMode = mode;
+        const privateBtn = document.getElementById('togglePrivateBtn');
+        const hoaBtn = document.getElementById('toggleHoaBtn');
+        const privateContainer = document.getElementById('privateFieldsContainer');
+        const hoaContainer = document.getElementById('hoaFieldsContainer');
+        const formHeaderTitle = document.getElementById('formHeaderTitle');
+        const submitBtn = document.getElementById('submitBtn');
+        const bookingTypeInput = document.getElementById('booking_type');
+        const reserveForm = document.getElementById('reserveForm');
+
+        // Inputs to toggle required attributes
+        const addressLookup = document.getElementById('addressLookup');
+        const propertyId = document.getElementById('property_id');
+        const reservationDate = document.getElementById('reservation_date');
+        const hoaEventName = document.getElementById('hoa_event_name');
+        const hoaReservationDate = document.getElementById('hoa_reservation_date');
+
+        if (mode === 'hoa') {
+            if (privateBtn) privateBtn.classList.remove('active');
+            if (hoaBtn) hoaBtn.classList.add('active');
+            if (privateContainer) privateContainer.style.display = 'none';
+            if (hoaContainer) hoaContainer.style.display = 'block';
+            if (formHeaderTitle) formHeaderTitle.textContent = 'Schedule HOA / Community Event';
+            if (submitBtn) {
+                submitBtn.textContent = 'Schedule HOA Event';
+                submitBtn.style.background = 'linear-gradient(135deg, #a855f7, #6366f1)';
+            }
+            if (bookingTypeInput) bookingTypeInput.value = 'hoa';
+            if (reserveForm) reserveForm.action = '/reservations';
+
+            if (addressLookup) addressLookup.required = false;
+            if (propertyId) propertyId.required = false;
+            if (reservationDate) reservationDate.required = false;
+
+            onHoaEventTypeChange();
+        } else {
+            if (hoaBtn) hoaBtn.classList.remove('active');
+            if (privateBtn) privateBtn.classList.add('active');
+            if (hoaContainer) hoaContainer.style.display = 'none';
+            if (privateContainer) privateContainer.style.display = 'block';
+            if (formHeaderTitle) formHeaderTitle.textContent = 'Reserve Clubhouse';
+            if (submitBtn) {
+                submitBtn.textContent = 'Book Reservation';
+                submitBtn.style.background = 'linear-gradient(135deg, var(--primary), var(--secondary))';
+            }
+            if (bookingTypeInput) bookingTypeInput.value = 'private';
+            if (reserveForm) reserveForm.action = '/reservations';
+
+            if (addressLookup) addressLookup.required = true;
+            if (propertyId) propertyId.required = true;
+            if (reservationDate) reservationDate.required = true;
+
+            onEventTypeChange();
+        }
+    }
+
+    // HOA Schedule Mode Toggle (Single vs Recurring)
+    function setScheduleMode(mode) {
+        const scheduleTypeInput = document.getElementById('schedule_type');
+        const optSingle = document.getElementById('optSingle');
+        const optRecurring = document.getElementById('optRecurring');
+        const singleDateGroup = document.getElementById('hoaSingleDateGroup');
+        const recurringPanel = document.getElementById('hoaRecurringPanel');
+        const hoaReservationDate = document.getElementById('hoa_reservation_date');
+
+        if (scheduleTypeInput) scheduleTypeInput.value = mode;
+
+        if (mode === 'recurring') {
+            if (optSingle) optSingle.classList.remove('active');
+            if (optRecurring) optRecurring.classList.add('active');
+            if (singleDateGroup) singleDateGroup.style.display = 'none';
+            if (recurringPanel) recurringPanel.style.display = 'block';
+            if (hoaReservationDate) hoaReservationDate.required = false;
+            updateRecurrencePreview();
+        } else {
+            if (optRecurring) optRecurring.classList.remove('active');
+            if (optSingle) optSingle.classList.add('active');
+            if (recurringPanel) recurringPanel.style.display = 'none';
+            if (singleDateGroup) singleDateGroup.style.display = 'block';
+            if (hoaReservationDate) hoaReservationDate.required = true;
+        }
+    }
+
+    // HOA Event Type Selector Change
+    function onHoaEventTypeChange() {
+        const select = document.getElementById('hoa_event_type');
+        const eventType = select ? select.value : 'Association Business';
+        const doorGroup = document.getElementById('hoaDoorGroup');
+        const vendorGroup = document.getElementById('hoaVendorGroup');
+        const vendorInput = document.getElementById('hoa_vendor_name');
+        const eventNameInput = document.getElementById('hoa_event_name');
+
+        // Sync with primary event_type input
+        const mainEventType = document.getElementById('event_type');
+        if (mainEventType && currentBookingMode === 'hoa') {
+            // Ensure option exists or set value
+            let exists = false;
+            for (let i = 0; i < mainEventType.options.length; i++) {
+                if (mainEventType.options[i].value === eventType) {
+                    mainEventType.selectedIndex = i;
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                const opt = document.createElement('option');
+                opt.value = eventType;
+                opt.text = eventType;
+                mainEventType.add(opt);
+                mainEventType.value = eventType;
+            }
+        }
+
+        if (eventType === 'Maintenance') {
+            if (doorGroup) doorGroup.style.display = 'block';
+            if (vendorGroup) vendorGroup.style.display = 'block';
+            if (vendorInput) vendorInput.required = true;
+            if (eventNameInput) {
+                eventNameInput.placeholder = 'e.g., Annual Lock Servicing, HVAC Filter Changes';
+                eventNameInput.required = false;
+            }
+        } else {
+            if (doorGroup) doorGroup.style.display = 'none';
+            if (vendorGroup) vendorGroup.style.display = 'none';
+            if (vendorInput) vendorInput.required = false;
+            if (eventNameInput) {
+                eventNameInput.placeholder = 'e.g., Board General Meeting, Community Social BBQ';
+                eventNameInput.required = true;
+            }
+        }
+    }
+
+    // Toggle Select All Blocks for HOA
+    function toggleSelectAllHoaBlocks() {
+        const cbs = document.querySelectorAll('.hoa-block-cb');
+        if (cbs.length === 0) return;
+        const allChecked = Array.from(cbs).every(cb => cb.checked);
+        cbs.forEach(cb => { cb.checked = !allChecked; });
+    }
+
+    // Recurrence pattern helpers
+    function onRecurrencePatternChange() {
+        const pType = document.getElementById('recurrence_type').value;
+        const nthGroup = document.getElementById('nthWeekdayGroup');
+        const dayOfMonthGroup = document.getElementById('dayOfMonthGroup');
+
+        if (pType === 'nth_weekday') {
+            if (nthGroup) nthGroup.style.display = 'grid';
+            if (dayOfMonthGroup) dayOfMonthGroup.style.display = 'none';
+        } else if (pType === 'weekly') {
+            if (nthGroup) nthGroup.style.display = 'grid';
+            if (dayOfMonthGroup) dayOfMonthGroup.style.display = 'none';
+        } else if (pType === 'day_of_month') {
+            if (nthGroup) nthGroup.style.display = 'none';
+            if (dayOfMonthGroup) dayOfMonthGroup.style.display = 'block';
+        }
+        updateRecurrencePreview();
+    }
+
+    function updateRecurrencePreview() {
+        const pType = document.getElementById('recurrence_type') ? document.getElementById('recurrence_type').value : 'nth_weekday';
+        const occ = document.getElementById('occurrences') ? document.getElementById('occurrences').value : 6;
+        const preview = document.getElementById('recurrencePreviewText');
+        if (!preview) return;
+
+        if (pType === 'nth_weekday') {
+            const ordSelect = document.getElementById('ordinal');
+            const dowSelect = document.getElementById('day_of_week');
+            const ordText = ordSelect ? ordSelect.options[ordSelect.selectedIndex].text : '2nd';
+            const dowText = dowSelect ? dowSelect.options[dowSelect.selectedIndex].text : 'Thursday';
+            preview.textContent = `Preview: Schedules ${occ} events on the ${ordText} ${dowText} of each month.`;
+        } else if (pType === 'weekly') {
+            const dowSelect = document.getElementById('day_of_week');
+            const dowText = dowSelect ? dowSelect.options[dowSelect.selectedIndex].text : 'Thursday';
+            preview.textContent = `Preview: Schedules ${occ} events every ${dowText}.`;
+        } else if (pType === 'day_of_month') {
+            const dom = document.getElementById('day_of_month') ? document.getElementById('day_of_month').value : 15;
+            preview.textContent = `Preview: Schedules ${occ} events on the ${dom}th of each month.`;
+        }
+    }
+
+    // Sync form before submit
+    document.getElementById('reserveForm').addEventListener('submit', function(e) {
+        if (currentBookingMode === 'hoa') {
+            // Copy HOA values into main form fields so backend receives them cleanly
+            const hoaEventType = document.getElementById('hoa_event_type').value;
+            const hoaEventName = document.getElementById('hoa_event_name').value.trim();
+            const hoaDate = document.getElementById('hoa_reservation_date').value;
+            const hoaDesc = document.getElementById('hoa_event_description').value;
+            const hoaDoor = document.getElementById('hoa_door_id') ? document.getElementById('hoa_door_id').value : '';
+            const hoaVendor = document.getElementById('hoa_vendor_name') ? document.getElementById('hoa_vendor_name').value.trim() : '';
+
+            const mainEventType = document.getElementById('event_type');
+            const mainDate = document.getElementById('reservation_date');
+            const mainDesc = document.getElementById('event_description');
+            const mainDoor = document.getElementById('door_id');
+            const mainVendor = document.getElementById('vendor_name');
+
+            if (mainEventType) mainEventType.value = hoaEventType;
+            if (mainDate && hoaDate) mainDate.value = hoaDate;
+            if (mainDesc && hoaDesc) mainDesc.value = hoaDesc;
+            if (mainDoor && hoaDoor) mainDoor.value = hoaDoor;
+            if (mainVendor && hoaVendor) mainVendor.value = hoaVendor;
+
+            // Ensure a hidden input for event_name exists in main form
+            let nameInput = document.getElementById('form_event_name');
+            if (!nameInput) {
+                nameInput = document.createElement('input');
+                nameInput.type = 'hidden';
+                nameInput.id = 'form_event_name';
+                nameInput.name = 'event_name';
+                this.appendChild(nameInput);
+            }
+            nameInput.value = hoaEventName || (hoaEventType === 'Maintenance' && hoaVendor ? `Maintenance: ${hoaVendor}` : hoaEventType);
+
+            // Sync checked blocks
+            const hoaCheckedBlocks = document.querySelectorAll('.hoa-block-cb:checked');
+            const privateCheckboxes = document.querySelectorAll('#blocksContainer input[name="blocks"]');
+            privateCheckboxes.forEach(cb => { cb.checked = false; });
+            hoaCheckedBlocks.forEach(hcb => {
+                const target = document.querySelector(`#blocksContainer input[name="blocks"][value="${hcb.value}"]`);
+                if (target) target.checked = true;
+            });
+        }
+    });
+
     document.addEventListener('DOMContentLoaded', () => {
         const lookupInput = document.getElementById('addressLookup');
         const hiddenIdInput = document.getElementById('property_id');
@@ -455,12 +1128,11 @@
                 const query = lookupInput.value.trim();
                 const lowerQuery = query.toLowerCase();
 
-                // 1. Filter local propertySelect options
                 if (propertySelect) {
                     let matchFound = false;
                     for (let i = 0; i < propertySelect.options.length; i++) {
                         const opt = propertySelect.options[i];
-                        if (!opt.value) continue; // skip header option
+                        if (!opt.value) continue;
                         const txt = opt.text.toLowerCase();
                         if (!lowerQuery || txt.indexOf(lowerQuery) > -1) {
                             opt.hidden = false;
@@ -477,7 +1149,6 @@
                     }
                 }
 
-                // 2. Perform dynamic API lookup if query >= 1 char
                 if (query.length < 1) {
                     if (suggestionsBox) suggestionsBox.style.display = 'none';
                     return;
@@ -528,7 +1199,6 @@
                 }, 200);
             });
 
-            // Show suggestions or sync property select on click/focus
             lookupInput.addEventListener('focus', () => {
                 if (propertySelect && propertySelect.value) {
                     hiddenIdInput.value = propertySelect.value;
@@ -543,7 +1213,6 @@
             }
         });
 
-        // Safe HTML escape helper
         function escapeHtml(str) {
             return (str || '')
                 .replace(/&/g, "&amp;")
@@ -553,11 +1222,17 @@
                 .replace(/'/g, "&#039;");
         }
 
-        // Initialize fee and event type state on load
-        onEventTypeChange();
+        // Check URL parameters for tab preselection
+        const urlParams = new URLSearchParams(window.location.search);
+        const tabParam = (urlParams.get('tab') || urlParams.get('type') || '').toLowerCase();
+        if (tabParam === 'hoa' && document.getElementById('toggleHoaBtn')) {
+            setBookingMode('hoa');
+        } else {
+            setBookingMode('private');
+        }
     });
 
-    // Handle Event Type Change
+    // Handle Private Event Type Change
     function onEventTypeChange() {
         const eventTypeSelect = document.getElementById('event_type');
         const eventType = eventTypeSelect ? eventTypeSelect.value : 'Private Event';
@@ -567,6 +1242,14 @@
         const propertySelect = document.getElementById('propertySelect');
         const hiddenIdInput = document.getElementById('property_id');
         
+        const doorGroup = document.getElementById('doorGroup');
+        const vendorGroup = document.getElementById('vendorGroup');
+        const vendorInput = document.getElementById('vendor_name');
+        const customTimeGroup = document.getElementById('customTimeGroup');
+        const descriptionGroup = document.getElementById('descriptionGroup');
+        const pricingCard = document.getElementById('privatePricingCard');
+        const submitBtn = document.getElementById('submitBtn');
+
         const earlySetupInput = document.getElementById('earlySetupInput');
         const earlySetupHelp = document.getElementById('earlySetupHelp');
         const earlySetupGroup = document.getElementById('earlySetupGroup');
@@ -579,168 +1262,301 @@
         const agreementInput = document.getElementById('agreementInput');
         const agreementReceivedGroup = document.getElementById('agreementReceivedGroup');
 
-        if (eventType === 'HOA Event') {
-            // Disable address/property search & picklist fields
+        if (eventType === 'Maintenance') {
             if (lookupInput) {
-                lookupInput.value = 'HOA / Clubhouse (Board of Directors Event)';
+                lookupInput.value = 'Facility Maintenance (HOA / Clubhouse)';
                 lookupInput.disabled = true;
             }
-            if (propertySelect) {
-                propertySelect.disabled = true;
-            }
-            if (propertyGroup) {
-                propertyGroup.style.opacity = '0.5';
-                propertyGroup.style.pointerEvents = 'none';
-            }
+            if (propertySelect) propertySelect.disabled = true;
+            if (propertyGroup) propertyGroup.style.display = 'none';
             if (hiddenIdInput && (!hiddenIdInput.value || hiddenIdInput.value === '')) {
                 if (propertySelect && propertySelect.options.length > 1) {
                     hiddenIdInput.value = propertySelect.options[1].value;
                 }
             }
 
-            // Disable Early Setup
+            if (doorGroup) doorGroup.style.display = 'block';
+            if (vendorGroup) vendorGroup.style.display = 'block';
+            if (vendorInput) vendorInput.required = true;
+            if (customTimeGroup) customTimeGroup.style.display = 'block';
+            if (descriptionGroup) descriptionGroup.style.display = 'block';
+
+            if (blocksGroup) blocksGroup.style.display = 'none';
+            if (pricingCard) pricingCard.style.display = 'none';
+
             if (earlySetupInput) {
                 earlySetupInput.checked = false;
                 earlySetupInput.disabled = true;
             }
-            if (earlySetupHelp) {
-                earlySetupHelp.textContent = 'Early set-up is not applicable for HOA Events';
-                earlySetupHelp.style.color = 'var(--text-secondary)';
-            }
-            if (earlySetupGroup) {
-                earlySetupGroup.style.opacity = '0.5';
-            }
+            if (earlySetupGroup) earlySetupGroup.style.display = 'none';
 
-            // Disable Time Blocks
-            if (blocksGroup) {
-                blocksGroup.style.opacity = '0.5';
-                blocksGroup.style.pointerEvents = 'none';
-            }
-
-            // Disable Payment, Deposit, Contract
             if (paymentMadeInput) {
                 paymentMadeInput.checked = false;
                 paymentMadeInput.disabled = true;
             }
-            if (paymentMadeGroup) paymentMadeGroup.style.opacity = '0.5';
+            if (paymentMadeGroup) paymentMadeGroup.style.display = 'none';
 
             if (depositInput) {
                 depositInput.checked = false;
                 depositInput.disabled = true;
             }
-            if (depositOnFileGroup) depositOnFileGroup.style.opacity = '0.5';
+            if (depositOnFileGroup) depositOnFileGroup.style.display = 'none';
 
             if (agreementInput) {
                 agreementInput.checked = false;
                 agreementInput.disabled = true;
             }
-            if (agreementReceivedGroup) agreementReceivedGroup.style.opacity = '0.5';
+            if (agreementReceivedGroup) agreementReceivedGroup.style.display = 'none';
 
-        } else if (eventType === 'Community Organization') {
-            // Enable Address / Property
+            if (submitBtn) submitBtn.textContent = 'Schedule Maintenance';
+
+        } else if (eventType === 'HOA Event') {
+            if (doorGroup) doorGroup.style.display = 'none';
+            if (vendorGroup) vendorGroup.style.display = 'none';
+            if (vendorInput) vendorInput.required = false;
+            if (customTimeGroup) customTimeGroup.style.display = 'none';
+            if (descriptionGroup) descriptionGroup.style.display = 'block';
+
+            if (propertyGroup) {
+                propertyGroup.style.display = 'block';
+                propertyGroup.style.opacity = '0.5';
+                propertyGroup.style.pointerEvents = 'none';
+            }
             if (lookupInput) {
-                if (lookupInput.value === 'HOA / Clubhouse (Board of Directors Event)') {
+                lookupInput.value = 'HOA / Clubhouse (Board of Directors Event)';
+                lookupInput.disabled = true;
+            }
+            if (propertySelect) propertySelect.disabled = true;
+            if (hiddenIdInput && (!hiddenIdInput.value || hiddenIdInput.value === '')) {
+                if (propertySelect && propertySelect.options.length > 1) {
+                    hiddenIdInput.value = propertySelect.options[1].value;
+                }
+            }
+
+            if (blocksGroup) {
+                blocksGroup.style.display = 'block';
+                blocksGroup.style.opacity = '0.5';
+                blocksGroup.style.pointerEvents = 'none';
+            }
+            if (pricingCard) pricingCard.style.display = 'flex';
+
+            if (earlySetupInput) {
+                earlySetupInput.checked = false;
+                earlySetupInput.disabled = true;
+            }
+            if (earlySetupGroup) earlySetupGroup.style.display = 'none';
+
+            if (paymentMadeInput) {
+                paymentMadeInput.checked = false;
+                paymentMadeInput.disabled = true;
+            }
+            if (paymentMadeGroup) paymentMadeGroup.style.display = 'none';
+
+            if (depositInput) {
+                depositInput.checked = false;
+                depositInput.disabled = true;
+            }
+            if (depositOnFileGroup) depositOnFileGroup.style.display = 'none';
+
+            if (agreementInput) {
+                agreementInput.checked = false;
+                agreementInput.disabled = true;
+            }
+            if (agreementReceivedGroup) agreementReceivedGroup.style.display = 'none';
+
+            if (submitBtn) submitBtn.textContent = 'Schedule HOA Event';
+
+        } else if (eventType === 'Community Organization' || eventType === 'Community Event') {
+            if (doorGroup) doorGroup.style.display = 'none';
+            if (vendorGroup) vendorGroup.style.display = 'none';
+            if (vendorInput) vendorInput.required = false;
+            if (customTimeGroup) customTimeGroup.style.display = 'none';
+            if (descriptionGroup) descriptionGroup.style.display = 'none';
+
+            if (propertyGroup) {
+                propertyGroup.style.display = 'block';
+                propertyGroup.style.opacity = '1.0';
+                propertyGroup.style.pointerEvents = 'auto';
+            }
+            if (lookupInput) {
+                if (lookupInput.value.includes('HOA / Clubhouse') || lookupInput.value.includes('Facility Maintenance')) {
                     lookupInput.value = '';
                 }
                 lookupInput.disabled = false;
             }
             if (propertySelect) propertySelect.disabled = false;
-            if (propertyGroup) {
-                propertyGroup.style.opacity = '1.0';
-                propertyGroup.style.pointerEvents = 'auto';
-            }
 
-            // Disable Early Setup for Community
             if (earlySetupInput) {
                 earlySetupInput.checked = false;
                 earlySetupInput.disabled = true;
             }
             if (earlySetupHelp) {
-                earlySetupHelp.textContent = 'Early set-up is not allowed for Community Organization events';
+                earlySetupHelp.textContent = 'Early set-up is not allowed for Community Event';
                 earlySetupHelp.style.color = '#fca5a5';
             }
-            if (earlySetupGroup) earlySetupGroup.style.opacity = '0.5';
+            if (earlySetupGroup) {
+                earlySetupGroup.style.display = 'flex';
+                earlySetupGroup.style.opacity = '0.5';
+            }
 
-            // Enable Time Blocks
             if (blocksGroup) {
+                blocksGroup.style.display = 'block';
                 blocksGroup.style.opacity = '1.0';
                 blocksGroup.style.pointerEvents = 'auto';
             }
+            if (pricingCard) pricingCard.style.display = 'flex';
 
-            // Enable Payment, Deposit, Contract
             if (paymentMadeInput) paymentMadeInput.disabled = false;
-            if (paymentMadeGroup) paymentMadeGroup.style.opacity = '1.0';
+            if (paymentMadeGroup) paymentMadeGroup.style.display = 'flex';
             if (depositInput) depositInput.disabled = false;
-            if (depositOnFileGroup) depositOnFileGroup.style.opacity = '1.0';
+            if (depositOnFileGroup) depositOnFileGroup.style.display = 'flex';
             if (agreementInput) agreementInput.disabled = false;
-            if (agreementReceivedGroup) agreementReceivedGroup.style.opacity = '1.0';
+            if (agreementReceivedGroup) agreementReceivedGroup.style.display = 'flex';
+
+            if (submitBtn) submitBtn.textContent = 'Book Reservation';
 
         } else {
-            // Enable Address / Property
+            // Private Event
+            if (doorGroup) doorGroup.style.display = 'none';
+            if (vendorGroup) vendorGroup.style.display = 'none';
+            if (vendorInput) vendorInput.required = false;
+            if (customTimeGroup) customTimeGroup.style.display = 'none';
+            if (descriptionGroup) descriptionGroup.style.display = 'none';
+
+            if (propertyGroup) {
+                propertyGroup.style.display = 'block';
+                propertyGroup.style.opacity = '1.0';
+                propertyGroup.style.pointerEvents = 'auto';
+            }
             if (lookupInput) {
-                if (lookupInput.value === 'HOA / Clubhouse (Board of Directors Event)') {
+                if (lookupInput.value.includes('HOA / Clubhouse') || lookupInput.value.includes('Facility Maintenance')) {
                     lookupInput.value = '';
                 }
                 lookupInput.disabled = false;
             }
             if (propertySelect) propertySelect.disabled = false;
-            if (propertyGroup) {
-                propertyGroup.style.opacity = '1.0';
-                propertyGroup.style.pointerEvents = 'auto';
-            }
 
-            // Enable Early Setup
             if (earlySetupInput) earlySetupInput.disabled = false;
             if (earlySetupHelp) {
                 earlySetupHelp.textContent = 'Allowed only if no prior 24h reservations exist';
                 earlySetupHelp.style.color = 'var(--text-secondary)';
             }
-            if (earlySetupGroup) earlySetupGroup.style.opacity = '1.0';
+            if (earlySetupGroup) {
+                earlySetupGroup.style.display = 'flex';
+                earlySetupGroup.style.opacity = '1.0';
+            }
 
-            // Enable Time Blocks
             if (blocksGroup) {
+                blocksGroup.style.display = 'block';
                 blocksGroup.style.opacity = '1.0';
                 blocksGroup.style.pointerEvents = 'auto';
             }
+            if (pricingCard) pricingCard.style.display = 'flex';
 
-            // Enable Payment, Deposit, Contract
             if (paymentMadeInput) paymentMadeInput.disabled = false;
-            if (paymentMadeGroup) paymentMadeGroup.style.opacity = '1.0';
+            if (paymentMadeGroup) {
+                paymentMadeGroup.style.display = 'flex';
+                paymentMadeGroup.style.opacity = '1.0';
+            }
             if (depositInput) depositInput.disabled = false;
-            if (depositOnFileGroup) depositOnFileGroup.style.opacity = '1.0';
+            if (depositOnFileGroup) {
+                depositOnFileGroup.style.display = 'flex';
+                depositOnFileGroup.style.opacity = '1.0';
+            }
             if (agreementInput) agreementInput.disabled = false;
-            if (agreementReceivedGroup) agreementReceivedGroup.style.opacity = '1.0';
+            if (agreementReceivedGroup) {
+                agreementReceivedGroup.style.display = 'flex';
+                agreementReceivedGroup.style.opacity = '1.0';
+            }
+
+            if (submitBtn) submitBtn.textContent = 'Book Reservation';
         }
         updateCalculatedFee();
     }
 
-    // Reservations Table Filter
+    // Reservations Table Filter & Pagination (Live text search + Category filter + 20 items/page)
+    let currentResPage = 1;
+    const RES_PAGE_SIZE = 20;
+
     function filterReservations() {
-        const searchText = document.getElementById('searchReservations').value.toLowerCase();
+        currentResPage = 1;
+        renderResPagination();
+    }
+
+    function renderResPagination() {
+        const searchText = (document.getElementById('searchReservations').value || '').toLowerCase().trim();
+        const typeFilter = (document.getElementById('filterEventType').value || 'all');
         const table = document.getElementById('reservationsTable');
-        const trs = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
+        if (!table) return;
+        const tbody = table.getElementsByTagName('tbody')[0];
+        const trs = Array.from(tbody.getElementsByTagName('tr'));
 
-        for (let i = 0; i < trs.length; i++) {
-            const tr = trs[i];
-            if (tr.getElementsByClassName('no-data').length > 0) continue;
+        const dataRows = trs.filter(tr => tr.getElementsByClassName('no-data').length === 0);
 
-            const addressBadge = tr.getElementsByClassName('address-badge')[0];
-            const ownerName = tr.getElementsByClassName('owner-name')[0];
+        const matchingRows = dataRows.filter(tr => {
+            const rowText = (tr.getAttribute('data-search') || tr.textContent || '').toLowerCase();
+            const rowType = tr.getAttribute('data-event-type') || 'Private Event';
 
-            const addressText = addressBadge ? addressBadge.textContent || addressBadge.innerText : '';
-            const ownerText = ownerName ? ownerName.textContent || ownerName.innerText : '';
+            let matchesSearch = (!searchText || rowText.indexOf(searchText) > -1);
+            let matchesType = true;
 
-            if (addressText.toLowerCase().indexOf(searchText) > -1 || ownerText.toLowerCase().indexOf(searchText) > -1) {
-                tr.style.display = "";
+            if (typeFilter === 'private') {
+                matchesType = (rowType === 'Private Event' || rowType === 'Community Organization' || rowType === 'Community Event' || rowType === 'Private');
+            } else if (typeFilter === 'community') {
+                matchesType = (rowType === 'Community Event' || rowType === 'Community Organization');
+            } else if (typeFilter === 'hoa_all') {
+                matchesType = (['HOA Event', 'Association Business', 'Board of Directors', 'Social Event', 'Maintenance'].indexOf(rowType) > -1);
+            } else if (typeFilter !== 'all') {
+                matchesType = (rowType === typeFilter || (typeFilter === 'Board of Directors' && rowType === 'HOA Event'));
+            }
+
+            return matchesSearch && matchesType;
+        });
+
+        const totalMatching = matchingRows.length;
+        const totalPages = Math.max(1, Math.ceil(totalMatching / RES_PAGE_SIZE));
+        if (currentResPage > totalPages) currentResPage = totalPages;
+        if (currentResPage < 1) currentResPage = 1;
+
+        const startIndex = (currentResPage - 1) * RES_PAGE_SIZE;
+        const endIndex = Math.min(startIndex + RES_PAGE_SIZE, totalMatching);
+
+        dataRows.forEach(tr => { tr.style.display = 'none'; });
+
+        for (let i = startIndex; i < endIndex; i++) {
+            matchingRows[i].style.display = '';
+        }
+
+        const prevBtn = document.getElementById('resPrevBtn');
+        const nextBtn = document.getElementById('resNextBtn');
+        const pageIndicator = document.getElementById('resPageIndicator');
+        const infoText = document.getElementById('resPaginationInfo');
+
+        if (prevBtn) prevBtn.disabled = (currentResPage <= 1);
+        if (nextBtn) nextBtn.disabled = (currentResPage >= totalPages || totalMatching === 0);
+        if (pageIndicator) pageIndicator.textContent = `Page ${currentResPage} of ${totalPages}`;
+        if (infoText) {
+            if (totalMatching === 0) {
+                infoText.innerHTML = `Showing <strong>0</strong> reservations`;
             } else {
-                tr.style.display = "none";
+                infoText.innerHTML = `Showing <strong>${startIndex + 1} - ${endIndex}</strong> of <strong>${totalMatching}</strong> reservations`;
             }
         }
     }
 
-    // Live Fee Calculation
+    function changeResPage(delta) {
+        currentResPage += delta;
+        renderResPagination();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        renderResPagination();
+    });
+    renderResPagination();
+
+    // Live Fee Calculation for Private Reservations
     function updateCalculatedFee() {
-        const checkboxes = document.querySelectorAll('input[name="blocks"]:checked');
+        const checkboxes = document.querySelectorAll('#blocksContainer input[name="blocks"]:checked');
         const feeDisplay = document.getElementById('feeDisplay');
         const rateSummaryText = document.getElementById('rateSummaryText');
         const container = document.getElementById('blocksContainer');
@@ -756,12 +1572,12 @@
         const count = checkboxes.length;
         let fee = 0.00;
 
-        if (eventType === 'HOA Event') {
+        if (eventType === 'HOA Event' || eventType === 'Maintenance') {
             fee = 0.00;
             if (rateSummaryText) {
-                rateSummaryText.textContent = 'HOA Board Events reserve the entire day at $0.00 rate.';
+                rateSummaryText.textContent = 'HOA and Maintenance activities are scheduled at $0.00 rate.';
             }
-        } else if (eventType === 'Community Organization') {
+        } else if (eventType === 'Community Organization' || eventType === 'Community Event') {
             if (rateSummaryText) {
                 rateSummaryText.textContent = '$7.50 for 1 block | $15.00 for full day (2+ blocks)';
             }

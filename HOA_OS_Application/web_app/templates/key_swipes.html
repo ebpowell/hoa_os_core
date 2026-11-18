@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+
+{% block title %}Key Swipes Log{% endblock %}
+
+{% block content %}
+<div class="container" style="max-width: 1400px; margin: 0 auto;">
+    <div class="glass-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
+            <div style="display: flex; align-items: center; gap: 0.75rem;">
+                <div style="width: 42px; height: 42px; border-radius: 10px; background: rgba(99, 102, 241, 0.15); border: 1px solid rgba(99, 102, 241, 0.3); color: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 1.25rem;">
+                    💳
+                </div>
+                <div>
+                    <h2 style="margin-bottom: 0.15rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                        Recent Key Swipes
+                        <span class="badge-read-only">door_controller.v_keyswipes</span>
+                        <span class="badge-read-only" style="background: rgba(99, 102, 241, 0.15); border-color: rgba(99, 102, 241, 0.4); color: #a5b4fc;">Last 30 Swipes</span>
+                    </h2>
+                    <p style="font-size: 0.82rem; color: var(--text-secondary); margin: 0;">
+                        Live audit log of keycard reader interactions and door unlock attempts across community access points.
+                    </p>
+                </div>
+            </div>
+            <div>
+                <a href="{{ url_for('key_swipes') }}" class="btn btn-secondary" style="width: auto; padding: 0.45rem 0.9rem; font-size: 0.85rem; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--card-border); color: var(--text-primary); text-decoration: none; border-radius: 8px; display: inline-flex; align-items: center; gap: 0.4rem;">
+                    <span>↻</span> Refresh Swipes
+                </a>
+            </div>
+        </div>
+
+        <!-- Search Filter Controls -->
+        <div class="search-container" style="margin-bottom: 1.25rem;">
+            <svg class="search-icon" width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+            </svg>
+            <input type="text" class="search-input" id="searchSwipes" placeholder="Search by Fob ID, Address, Resident, Door, or Status..." onkeyup="filterSwipes()">
+        </div>
+
+        <!-- Swipes Table -->
+        <div class="table-responsive mobile-cards">
+            <table id="swipesTable">
+                <thead>
+                    <tr>
+                        <th>Record ID</th>
+                        <th>Swipe Timestamp</th>
+                        <th>Door / Access Point</th>
+                        <th>Fob ID</th>
+                        <th>Property Address</th>
+                        <th>Assignee / Owner</th>
+                        <th style="text-align: right;">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if swipes %}
+                        {% for swipe in swipes %}
+                            {% set st = (swipe.status or '')|lower %}
+                            <tr data-search="{{ swipe.record_id }} {{ swipe.fob_id }} {{ swipe.door_desc or '' }} {{ swipe.door or '' }} {{ swipe.address or '' }} {{ swipe.last_name or '' }} {{ swipe.status or '' }}">
+                                <td data-label="Record ID">
+                                    <span style="font-family: monospace; font-size: 0.85rem; color: var(--text-secondary);">#{{ swipe.record_id }}</span>
+                                </td>
+                                <td data-label="Swipe Timestamp">
+                                    <strong style="color: var(--text-primary); font-size: 0.9rem;">
+                                        {{ swipe.swipe_time.strftime('%Y-%m-%d %H:%M:%S') if swipe.swipe_time and swipe.swipe_time.strftime else (swipe.swipe_time or 'N/A') }}
+                                    </strong>
+                                </td>
+                                <td data-label="Door / Access Point">
+                                    <span class="address-badge">
+                                        🚪 {{ swipe.door_desc or ('Door #' ~ swipe.door) }}
+                                    </span>
+                                    {% if swipe.controller_ip %}
+                                        <br><small style="font-family: monospace; font-size: 0.72rem; color: var(--text-secondary);">{{ swipe.controller_ip }}</small>
+                                    {% endif %}
+                                </td>
+                                <td data-label="Fob ID">
+                                    <span class="fob-id-badge">{{ swipe.fob_id }}</span>
+                                </td>
+                                <td data-label="Property Address">
+                                    {% if swipe.address %}
+                                        <span class="address-badge">{{ swipe.address }}</span>
+                                    {% else %}
+                                        <span style="color: var(--text-secondary); font-size: 0.85rem;"><em>Unlinked</em></span>
+                                    {% endif %}
+                                </td>
+                                <td data-label="Assignee / Owner">
+                                    {% if swipe.last_name %}
+                                        <span class="owner-name">{{ swipe.last_name }}</span>
+                                    {% else %}
+                                        <span style="color: var(--text-secondary); font-size: 0.85rem;"><em>N/A</em></span>
+                                    {% endif %}
+                                </td>
+                                <td data-label="Status" style="text-align: right;">
+                                    {% if 'allow' in st or 'granted' in st %}
+                                        <span class="badge-success" style="display: inline-block; padding: 0.25rem 0.65rem; border-radius: 6px; font-weight: 600; font-size: 0.82rem;">
+                                            ✓ {{ swipe.status }}
+                                        </span>
+                                    {% elif 'deny' in st or 'denied' in st or 'reject' in st %}
+                                        <span class="badge-danger" style="display: inline-block; padding: 0.25rem 0.65rem; border-radius: 6px; font-weight: 600; font-size: 0.82rem;">
+                                            ✕ {{ swipe.status }}
+                                        </span>
+                                    {% else %}
+                                        <span style="display: inline-block; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--card-border); color: var(--text-primary); padding: 0.25rem 0.65rem; border-radius: 6px; font-weight: 600; font-size: 0.82rem;">
+                                            {{ swipe.status or 'Unknown' }}
+                                        </span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="7" class="no-data">No key swipe events recorded in door_controller.v_keyswipes.</td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination Controls -->
+        <div class="pagination-container" id="swipePagination">
+            <div class="pagination-info" id="swipePaginationInfo">
+                Showing <strong>1 - {{ [swipes|length, 20]|min }}</strong> of <strong>{{ swipes|length }}</strong> swipes
+            </div>
+            <div class="pagination-nav">
+                <button type="button" class="pagination-btn" id="swipePrevBtn" onclick="changeSwipePage(-1)" disabled>
+                    &larr; Previous
+                </button>
+                <span class="pagination-page-indicator" id="swipePageIndicator">Page 1 of 1</span>
+                <button type="button" class="pagination-btn" id="swipeNextBtn" onclick="changeSwipePage(1)">
+                    Next &rarr;
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Swipes Table Filter & Pagination
+    let currentSwipePage = 1;
+    const SWIPE_PAGE_SIZE = 20;
+
+    function filterSwipes() {
+        currentSwipePage = 1;
+        renderSwipePagination();
+    }
+
+    function renderSwipePagination() {
+        const searchText = (document.getElementById('searchSwipes').value || '').toLowerCase().trim();
+        const table = document.getElementById('swipesTable');
+        if (!table) return;
+        const tbody = table.getElementsByTagName('tbody')[0];
+        const trs = Array.from(tbody.getElementsByTagName('tr'));
+
+        const dataRows = trs.filter(tr => tr.getElementsByClassName('no-data').length === 0);
+
+        const matchingRows = dataRows.filter(tr => {
+            if (!searchText) return true;
+            const searchData = (tr.getAttribute('data-search') || tr.textContent || '').toLowerCase();
+            return searchData.indexOf(searchText) > -1;
+        });
+
+        const totalMatching = matchingRows.length;
+        const totalPages = Math.max(1, Math.ceil(totalMatching / SWIPE_PAGE_SIZE));
+        if (currentSwipePage > totalPages) currentSwipePage = totalPages;
+        if (currentSwipePage < 1) currentSwipePage = 1;
+
+        const startIndex = (currentSwipePage - 1) * SWIPE_PAGE_SIZE;
+        const endIndex = Math.min(startIndex + SWIPE_PAGE_SIZE, totalMatching);
+
+        dataRows.forEach(tr => { tr.style.display = 'none'; });
+
+        for (let i = startIndex; i < endIndex; i++) {
+            matchingRows[i].style.display = '';
+        }
+
+        const prevBtn = document.getElementById('swipePrevBtn');
+        const nextBtn = document.getElementById('swipeNextBtn');
+        const pageIndicator = document.getElementById('swipePageIndicator');
+        const infoText = document.getElementById('swipePaginationInfo');
+
+        if (prevBtn) prevBtn.disabled = (currentSwipePage <= 1);
+        if (nextBtn) nextBtn.disabled = (currentSwipePage >= totalPages || totalMatching === 0);
+        if (pageIndicator) pageIndicator.textContent = `Page ${currentSwipePage} of ${totalPages}`;
+        if (infoText) {
+            if (totalMatching === 0) {
+                infoText.innerHTML = `Showing <strong>0</strong> swipes`;
+            } else {
+                infoText.innerHTML = `Showing <strong>${startIndex + 1} - ${endIndex}</strong> of <strong>${totalMatching}</strong> swipes`;
+            }
+        }
+    }
+
+    function changeSwipePage(delta) {
+        currentSwipePage += delta;
+        renderSwipePagination();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        renderSwipePagination();
+    });
+    renderSwipePagination();
+</script>
+{% endblock %}

@@ -4,6 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HOA_OS - {% block title %}Key Fobs{% endblock %}</title>
+    <!-- Favicon -->
+    <link rel="icon" type="image/jpeg" href="{{ url_for('static', filename='img/favicon.jpeg') }}">
+    <link rel="shortcut icon" type="image/jpeg" href="{{ url_for('static', filename='img/favicon.jpeg') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/favicon.jpeg') }}">
     <!-- Google Fonts: Inter & Outfit -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -88,6 +92,22 @@
             color: #0f172a;
         }
 
+        [data-theme="light"] .domain-pill {
+            background: rgba(255, 255, 255, 0.7);
+            border-color: #cbd5e1;
+            color: #475569;
+        }
+
+        [data-theme="light"] .domain-pill:hover {
+            background: #ffffff;
+            color: #0f172a;
+        }
+
+        [data-theme="light"] .domain-pill.active {
+            color: #ffffff;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+        }
+
         * {
             box-sizing: border-box;
             margin: 0;
@@ -104,11 +124,12 @@
                 radial-gradient(circle at 10% 20%, rgba(99, 102, 241, 0.15) 0%, transparent 40%),
                 radial-gradient(circle at 90% 80%, rgba(168, 85, 247, 0.15) 0%, transparent 40%);
             background-attachment: fixed;
-            padding: 2rem;
+            padding: 0.75rem 1.25rem;
         }
 
         .container {
-            max-width: 1300px;
+            max-width: 1600px;
+            width: 100%;
             margin: 0 auto;
         }
 
@@ -117,16 +138,49 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 2rem;
-            padding-bottom: 1.5rem;
+            margin-bottom: 1.5rem;
+            padding-bottom: 1rem;
             border-bottom: 1px solid var(--card-border);
             animation: fadeInDown 0.8s ease-out;
+            gap: 1.5rem;
         }
 
         .logo-area {
             display: flex;
             align-items: center;
             gap: 0.75rem;
+        }
+
+        .brand-logo {
+            height: 128px;
+            width: auto;
+            max-height: 128px;
+            object-fit: contain;
+            border-radius: 8px;
+            transition: transform 0.2s ease, opacity 0.2s ease;
+            vertical-align: middle;
+            display: inline-block;
+        }
+
+        .brand-logo:hover {
+            transform: scale(1.02);
+            opacity: 0.95;
+        }
+
+        .brand-logo-dark {
+            display: inline-block;
+        }
+
+        .brand-logo-light {
+            display: none;
+        }
+
+        [data-theme="light"] .brand-logo-dark {
+            display: none;
+        }
+
+        [data-theme="light"] .brand-logo-light {
+            display: inline-block;
         }
 
         .logo-dot {
@@ -189,6 +243,83 @@
             padding: 0.4rem 1rem;
             border-radius: 8px;
             border: 1px solid var(--card-border);
+        }
+
+        /* Primary Domains Navigation (Layer 1) */
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+            flex-wrap: nowrap;
+            flex-shrink: 0;
+        }
+
+        .primary-domains-nav {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: nowrap;
+        }
+
+        .domain-pill {
+            text-decoration: none;
+            padding: 0.45rem 1rem;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--card-border);
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+        }
+
+        .domain-pill:hover {
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .domain-pill.active {
+            color: #ffffff;
+            background: linear-gradient(135deg, var(--primary), var(--secondary));
+            border-color: transparent;
+            box-shadow: 0 2px 10px var(--primary-glow);
+        }
+
+        /* Exception Badges */
+        .exception-badge {
+            background: var(--warning);
+            color: #0f111a;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 0.15rem 0.45rem;
+            border-radius: 10px;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .exception-badge.alert-offline {
+            background: var(--danger);
+            color: #ffffff;
+            box-shadow: 0 0 6px var(--danger-glow);
+        }
+
+        /* Clickable Status Pill */
+        .status-badge-link {
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-decoration: none;
+        }
+
+        .status-badge-link:hover {
+            box-shadow: 0 0 16px var(--success-glow);
+            transform: translateY(-1px);
+            opacity: 0.95;
         }
 
         .user-role {
@@ -701,6 +832,15 @@
                 padding-bottom: 1rem;
             }
 
+            .header-left {
+                flex-wrap: wrap;
+                gap: 0.75rem;
+            }
+
+            .primary-domains-nav {
+                flex-wrap: wrap;
+            }
+
             .header-actions {
                 display: flex;
                 flex-wrap: wrap;
@@ -841,24 +981,147 @@
                 display: none;
             }
         }
+
+        /* Pagination Controls */
+        .pagination-container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 1.25rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--card-border);
+            flex-wrap: wrap;
+            gap: 0.75rem;
+        }
+
+        .pagination-info {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .pagination-info strong {
+            color: var(--text-primary);
+        }
+
+        .pagination-nav {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .pagination-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.45rem 0.95rem;
+            font-size: 0.85rem;
+            font-weight: 600;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--card-border);
+            color: var(--text-primary);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            user-select: none;
+            width: auto;
+        }
+
+        .pagination-btn:hover:not(:disabled) {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #ffffff;
+            box-shadow: 0 0 10px var(--primary-glow);
+            transform: translateY(-1px);
+        }
+
+        .pagination-btn:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+            border-color: transparent;
+            box-shadow: none;
+            transform: none;
+        }
+
+        .pagination-page-indicator {
+            padding: 0.45rem 0.75rem;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            font-weight: 600;
+            user-select: none;
+        }
+
+        [data-theme="light"] .pagination-container {
+            border-top-color: #cbd5e1;
+        }
+
+        [data-theme="light"] .pagination-btn {
+            background: rgba(0, 0, 0, 0.04);
+            border-color: #cbd5e1;
+            color: #0f172a;
+        }
+
+        [data-theme="light"] .pagination-btn:hover:not(:disabled) {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #ffffff;
+        }
+
+        [data-theme="light"] .pagination-info {
+            color: #475569;
+        }
+
+        [data-theme="light"] .pagination-info strong {
+            color: #0f172a;
+        }
+
+        [data-theme="light"] .pagination-page-indicator {
+            color: #475569;
+        }
     </style>
     {% block extra_head %}{% endblock %}
 </head>
 <body>
     <div class="container">
         <header>
-            <div class="logo-area">
-                <div class="logo-dot"></div>
-                <h1>HOA_OS</h1>
+            <div class="header-left">
+                <a href="{{ url_for(default_route if default_route is defined else 'calendar_view') }}" class="logo-area" style="text-decoration: none; color: inherit; cursor: pointer;" title="HOA_OS Dashboard">
+                    <img src="{{ url_for('static', filename='img/hoa_os_logo_dark.jpeg') }}" alt="HOA_OS Logo" class="brand-logo brand-logo-dark">
+                    <img src="{{ url_for('static', filename='img/hoa_os_logo_light.jpeg') }}" alt="HOA_OS Logo" class="brand-logo brand-logo-light">
+                </a>
+                <!-- Layer 1: Primary Domains Navigation -->
+                <nav class="primary-domains-nav" aria-label="Primary Domains">
+                    {% if primary_domains is defined and primary_domains %}
+                        {% for domain in primary_domains %}
+                            <a href="{{ url_for(domain.default_route) }}" class="domain-pill {% if domain.is_active %}active{% endif %}" title="{{ domain.name }}">
+                                <span>{{ domain.name }}</span>
+                                {% if domain.badge %}
+                                    <span class="exception-badge {% if 'offline' in domain.badge %}alert-offline{% endif %}">{{ domain.badge }}</span>
+                                {% endif %}
+                            </a>
+                        {% endfor %}
+                    {% else %}
+                        <a href="{{ url_for('calendar_view') }}" class="domain-pill active">Clubhouse & Events</a>
+                        <a href="{{ url_for('doors') }}" class="domain-pill">Access & Security</a>
+                        <a href="{{ url_for('ownership') }}" class="domain-pill">Administration</a>
+                    {% endif %}
+                </nav>
             </div>
             <div class="header-actions" style="display: flex; align-items: center; gap: 0.75rem;">
                 <button id="themeToggleBtn" onclick="toggleTheme()" class="btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.85rem; border-radius: 20px; cursor: pointer; display: flex; align-items: center; gap: 0.4rem; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--card-border); color: var(--text-primary); transition: all 0.3s ease;">
                     <span id="themeToggleIcon">☀️</span> <span id="themeToggleText">Light Mode</span>
                 </button>
-                <div class="status-badge">
-                    <div class="status-dot"></div>
-                    <span>Database Connected</span>
-                </div>
+                {% if can_access_metrics %}
+                    <a href="{{ url_for('metrics') }}" class="status-badge status-badge-link" title="Observability Metrics">
+                        <div class="status-dot"></div>
+                        <span>Database Connected</span>
+                    </a>
+                {% else %}
+                    <div class="status-badge" title="Database Connected">
+                        <div class="status-dot"></div>
+                        <span>Database Connected</span>
+                    </div>
+                {% endif %}
                 <div class="user-badge">
                     <span style="font-size: 0.9rem; font-weight: 600; color: var(--text-primary);">{{ session.get('username', 'guest') }}</span>
                     <span class="user-role">{{ session.get('role', 'ManagementCo') }}</span>
@@ -869,41 +1132,27 @@
             </div>
         </header>
 
-        <!-- Navigation Tabs -->
-        <nav class="nav-tabs">
-            <a href="{{ url_for('fobs') }}" class="nav-tab {% if request.path == url_for('fobs') or request.path == '/' %}active{% endif %}">
-                Fob Management
-            </a>
-            <a href="{{ url_for('reservations') }}" class="nav-tab {% if request.path == url_for('reservations') %}active{% endif %}">
-                Clubhouse Reservations
-            </a>
-            <a href="{{ url_for('deposits') }}" class="nav-tab {% if request.path == url_for('deposits') %}active{% endif %}">
-                Clubhouse Deposits
-            </a>
-            <a href="{{ url_for('calendar_view') }}" class="nav-tab {% if request.path == url_for('calendar_view') %}active{% endif %}">
-                Calendar View
-            </a>
-            {% if session.get('role', 'ManagementCo')|lower in ['managementco', 'sysadmin', 'secretary', 'management'] %}
-            <a href="{{ url_for('hoa_reservations') }}" class="nav-tab {% if request.path == url_for('hoa_reservations') %}active{% endif %}" style="border-color: rgba(168, 85, 247, 0.4); color: #d8b4fe;">
-                HOA Events
-            </a>
-            <a href="{{ url_for('metrics') }}" class="nav-tab {% if request.path == url_for('metrics') %}active{% endif %}">
-                Observability Metrics
-            </a>
-            {% endif %}
-            <a href="{{ url_for('doors') }}" class="nav-tab {% if request.path == url_for('doors') %}active{% endif %}">
-                Remote Door Unlock
-            </a>
-            {% if session.get('role') in ['Secretary', 'SysAdmin'] %}
-            <a href="{{ url_for('ownership') }}" class="nav-tab {% if request.path == url_for('ownership') %}active{% endif %}">
-                Ownership Management
-            </a>
-            <a href="{{ url_for('groups') }}" class="nav-tab {% if request.path == url_for('groups') %}active{% endif %}">
-                Group Access Control
-            </a>
-            <a href="{{ url_for('access_rules') }}" class="nav-tab {% if request.path == url_for('access_rules') %}active{% endif %}">
-                Access Rules
-            </a>
+        <!-- Layer 2: Contextual Sub-Tabs (Workspace Sub-Nav) -->
+        <nav class="nav-tabs" aria-label="Contextual Subtabs">
+            {% if contextual_subtabs is defined and contextual_subtabs %}
+                {% for sub in contextual_subtabs %}
+                    <a href="{{ url_for(sub.route) }}" class="nav-tab {% if sub.is_active %}active{% endif %}">
+                        <span>{{ sub.name }}</span>
+                        {% if sub.badge %}
+                            <span class="exception-badge {% if 'offline' in sub.badge %}alert-offline{% endif %}">{{ sub.badge }}</span>
+                        {% endif %}
+                    </a>
+                {% endfor %}
+            {% else %}
+                <a href="{{ url_for('calendar_view') }}" class="nav-tab active">
+                    Calendar View
+                </a>
+                <a href="{{ url_for('reservations') }}" class="nav-tab">
+                    Reservations & Events
+                </a>
+                <a href="{{ url_for('deposits') }}" class="nav-tab">
+                    Clubhouse Deposits
+                </a>
             {% endif %}
         </nav>
 

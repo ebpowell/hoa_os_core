@@ -56,7 +56,7 @@
                 </svg>
                 <input type="text" class="search-input" id="searchBox" placeholder="Search by name, group, or address..." onkeyup="filterGroups()">
             </div>
-            <div class="table-responsive mobile-cards" style="max-height: 400px; overflow-y: auto;">
+            <div class="table-responsive mobile-cards">
                 <table id="groupMappingsTable">
                     <thead>
                         <tr>
@@ -99,6 +99,22 @@
                         {% endif %}
                     </tbody>
                 </table>
+            </div>
+
+            <!-- Group Mappings Pagination Controls -->
+            <div class="pagination-container" id="groupPagination">
+                <div class="pagination-info" id="groupPaginationInfo">
+                    Showing <strong>1 - {{ [role_properties|length, 20]|min }}</strong> of <strong>{{ role_properties|length }}</strong> mappings
+                </div>
+                <div class="pagination-nav">
+                    <button type="button" class="pagination-btn" id="groupPrevBtn" onclick="changeGroupPage(-1)" disabled>
+                        &larr; Previous
+                    </button>
+                    <span class="pagination-page-indicator" id="groupPageIndicator">Page 1 of 1</span>
+                    <button type="button" class="pagination-btn" id="groupNextBtn" onclick="changeGroupPage(1)">
+                        Next &rarr;
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -145,31 +161,78 @@
 
 {% block scripts %}
 <script>
+    // Group Mappings Pagination & Filter Logic
+    let currentGroupPage = 1;
+    const GROUP_PAGE_SIZE = 20;
+
     function filterGroups() {
-        const searchInput = document.getElementById('searchBox').value.toLowerCase();
+        currentGroupPage = 1;
+        renderGroupPagination();
+    }
+
+    function renderGroupPagination() {
+        const searchInput = (document.getElementById('searchBox').value || '').toLowerCase().trim();
         const table = document.getElementById('groupMappingsTable');
-        const trs = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
-        
-        for (let i = 0; i < trs.length; i++) {
-            const tr = trs[i];
-            if (tr.getElementsByClassName('no-data').length > 0) continue;
-            
+        if (!table) return;
+        const tbody = table.getElementsByTagName('tbody')[0];
+        const trs = Array.from(tbody.getElementsByTagName('tr'));
+
+        const dataRows = trs.filter(tr => tr.getElementsByClassName('no-data').length === 0);
+
+        const matchingRows = dataRows.filter(tr => {
+            if (!searchInput) return true;
             const groupNameBadge = tr.getElementsByClassName('user-role')[0];
             const addressBadge = tr.getElementsByClassName('address-badge')[0];
             const ownerName = tr.getElementsByClassName('owner-name')[0];
-            
-            const groupText = groupNameBadge ? groupNameBadge.textContent || groupNameBadge.innerText : '';
-            const addressText = addressBadge ? addressBadge.textContent || addressBadge.innerText : '';
-            const ownerText = ownerName ? ownerName.textContent || ownerName.innerText : '';
-            
-            if (groupText.toLowerCase().indexOf(searchInput) > -1 || 
-                addressText.toLowerCase().indexOf(searchInput) > -1 ||
-                ownerText.toLowerCase().indexOf(searchInput) > -1) {
-                tr.style.display = "";
+
+            const groupText = groupNameBadge ? (groupNameBadge.textContent || groupNameBadge.innerText).toLowerCase() : '';
+            const addressText = addressBadge ? (addressBadge.textContent || addressBadge.innerText).toLowerCase() : '';
+            const ownerText = ownerName ? (ownerName.textContent || ownerName.innerText).toLowerCase() : '';
+
+            return groupText.indexOf(searchInput) > -1 || 
+                   addressText.indexOf(searchInput) > -1 ||
+                   ownerText.indexOf(searchInput) > -1;
+        });
+
+        const totalMatching = matchingRows.length;
+        const totalPages = Math.max(1, Math.ceil(totalMatching / GROUP_PAGE_SIZE));
+        if (currentGroupPage > totalPages) currentGroupPage = totalPages;
+        if (currentGroupPage < 1) currentGroupPage = 1;
+
+        const startIndex = (currentGroupPage - 1) * GROUP_PAGE_SIZE;
+        const endIndex = Math.min(startIndex + GROUP_PAGE_SIZE, totalMatching);
+
+        dataRows.forEach(tr => { tr.style.display = 'none'; });
+
+        for (let i = startIndex; i < endIndex; i++) {
+            matchingRows[i].style.display = '';
+        }
+
+        const prevBtn = document.getElementById('groupPrevBtn');
+        const nextBtn = document.getElementById('groupNextBtn');
+        const pageIndicator = document.getElementById('groupPageIndicator');
+        const infoText = document.getElementById('groupPaginationInfo');
+
+        if (prevBtn) prevBtn.disabled = (currentGroupPage <= 1);
+        if (nextBtn) nextBtn.disabled = (currentGroupPage >= totalPages || totalMatching === 0);
+        if (pageIndicator) pageIndicator.textContent = `Page ${currentGroupPage} of ${totalPages}`;
+        if (infoText) {
+            if (totalMatching === 0) {
+                infoText.innerHTML = `Showing <strong>0</strong> mappings`;
             } else {
-                tr.style.display = "none";
+                infoText.innerHTML = `Showing <strong>${startIndex + 1} - ${endIndex}</strong> of <strong>${totalMatching}</strong> mappings`;
             }
         }
     }
+
+    function changeGroupPage(delta) {
+        currentGroupPage += delta;
+        renderGroupPagination();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        renderGroupPagination();
+    });
+    renderGroupPagination();
 </script>
 {% endblock %}
