@@ -14,7 +14,8 @@ import signal
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from ipaddress import IPv4Address
 from typing import Dict, Optional
 
@@ -53,6 +54,29 @@ class SwipeListener:
         self.controller_ips: Dict[int, str] = {}
         self.db_conn = None
         self._init_db()
+
+        # Timezone configuration: Controller events arrive in UTC; records are stored in Eastern Time (America/New_York)
+        settings_cfg = self.config.get("settings", {})
+        target_tz_name = (
+            os.getenv("TARGET_TIMEZONE")
+            or os.getenv("TZ")
+            or settings_cfg.get("timezone")
+            or "America/New_York"
+        )
+        try:
+            self.target_tz = ZoneInfo(target_tz_name)
+        except Exception:
+            self.target_tz = ZoneInfo("America/New_York")
+
+        ctrl_tz_name = (
+            os.getenv("CONTROLLER_TIMEZONE")
+            or settings_cfg.get("controller_timezone")
+            or "UTC"
+        )
+        try:
+            self.controller_tz = ZoneInfo(ctrl_tz_name)
+        except Exception:
+            self.controller_tz = ZoneInfo("UTC")
 
         # Initialize double-swipe and early-close lock handler
         self.double_swipe_lock = DoubleSwipeLock(
@@ -154,11 +178,18 @@ class SwipeListener:
             # Determine Allow vs Forbid status matching system conventions
             status = "Allow" if access_granted else "Forbid"
 
-            # Format timestamp string (YYYY-MM-DD HH:MM:SS)
+            # Format timestamp string (YYYY-MM-DD HH:MM:SS) in local target timezone (America/New_York / EST)
             if isinstance(timestamp, datetime):
-                swipe_ts_str = timestamp.strftime("%Y-%m-%d %H:%M:%S")
+                # When controller transmits naive UTC timestamp, convert to target local timezone
+                if timestamp.tzinfo is None:
+                    src_dt = timestamp.replace(tzinfo=self.controller_tz)
+                else:
+                    src_dt = timestamp.astimezone(self.controller_tz)
+                local_dt = src_dt.astimezone(self.target_tz)
+                swipe_ts_str = local_dt.strftime("%Y-%m-%d %H:%M:%S")
             else:
-                swipe_ts_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                local_dt = datetime.now(self.target_tz)
+                swipe_ts_str = local_dt.strftime("%Y-%m-%d %H:%M:%S")
 
             # Resolve controller IP URL
             controller_ip = self.controller_ips.get(int(controller_sn), "0.0.0.0")
