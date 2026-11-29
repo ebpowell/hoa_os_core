@@ -84,7 +84,7 @@ EXECUTE FUNCTION uhppoted.f_trg_group_permissions_update();
 
 -- -----------------------------------------------------------------------------
 -- 3. Trigger Function & Trigger for key_fobs.clubhouse_reservations
---    (Event Time Profiles & Door FirstCard)
+--    (Event Time Profiles, Door FirstCard, and Card Event Permissions)
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION uhppoted.f_trg_clubhouse_reservations_update()
 RETURNS TRIGGER AS $$
@@ -125,7 +125,25 @@ BEGIN
         WHERE serial_number IS NOT NULL
     ) c;
 
-    RETURN COALESCE(NEW, OLD);
+    -- Queue card changes (v_card_consolidated binds resident fobs to event time profiles & firstcard)
+    INSERT INTO uhppoted.uhppoted_updates (
+        record_date,
+        table_change,
+        synched,
+        controller_serial_no
+    )
+    SELECT
+        CURRENT_DATE,
+        'card',
+        FALSE,
+        c.serial_number as controller_serial_no
+    FROM (
+        SELECT DISTINCT serial_number
+        FROM door_controller.controller
+        WHERE serial_number IS NOT NULL
+    ) c;
+
+    RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -135,3 +153,38 @@ CREATE TRIGGER trg_clubhouse_reservations_uhppoted_updates
 AFTER INSERT OR UPDATE OR DELETE ON key_fobs.clubhouse_reservations
 FOR EACH STATEMENT
 EXECUTE FUNCTION uhppoted.f_trg_clubhouse_reservations_update();
+
+
+-- -----------------------------------------------------------------------------
+-- 4. Trigger Function & Trigger for key_fobs.property_group_permissions (Cards)
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION uhppoted.f_trg_property_group_permissions_update()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO uhppoted.uhppoted_updates (
+        record_date,
+        table_change,
+        synched,
+        controller_serial_no
+    )
+    SELECT
+        CURRENT_DATE,
+        'card',
+        FALSE,
+        c.serial_number as controller_serial_no
+    FROM (
+        SELECT DISTINCT serial_number
+        FROM door_controller.controller
+        WHERE serial_number IS NOT NULL
+    ) c;
+
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_property_group_permissions_uhppoted_updates ON key_fobs.property_group_permissions;
+
+CREATE TRIGGER trg_property_group_permissions_uhppoted_updates
+AFTER INSERT OR UPDATE OR DELETE ON key_fobs.property_group_permissions
+FOR EACH STATEMENT
+EXECUTE FUNCTION uhppoted.f_trg_property_group_permissions_update();

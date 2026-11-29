@@ -13,7 +13,7 @@ CREATE SEQUENCE uhppoted.newtable_rowid_seq
 	CACHE 1
 	NO CYCLE;
 
-\-- Table storing per-event type FirstCard trigger flags 
+-- Table storing per-event type FirstCard trigger flags 
 drop table if exists uhppoted.firstcard;
 CREATE TABLE IF NOT EXISTS uhppoted.firstcard ( 
 	identifier TEXT NOT NULL, 
@@ -290,7 +290,7 @@ with events as
 		to_time as end_time,
 		kk.property_id
 	from key_fobs.clubhouse_reservations kk
-	where reservation_date = current_date 
+	where reservation_date = (NOW() AT TIME ZONE 'America/New_York')::DATE
 	  and payment_made = true 
 	  and deposit_on_file = true 
 	  and agreement_received = true

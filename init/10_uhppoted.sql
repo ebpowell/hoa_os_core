@@ -1,0 +1,417 @@
+-- =============================================================================
+-- UHPPOTE Integration Schema, Tables, Views, and Helper Functions
+-- =============================================================================
+-- Idempotent initialization script for Docker (/docker-entrypoint-initdb.d/)
+-- and deploy_triggers.py. Preserves existing data when re-applied.
+-- =============================================================================
+
+CREATE SCHEMA IF NOT EXISTS uhppoted;
+
+CREATE SEQUENCE IF NOT EXISTS uhppoted.newtable_rowid_seq
+    INCREMENT BY 1
+    MINVALUE 1
+    MAXVALUE 2147483647
+    START 1
+    CACHE 1
+    NO CYCLE;
+
+-- Table storing per-event type FirstCard trigger flags
+CREATE TABLE IF NOT EXISTS uhppoted.firstcard (
+    identifier TEXT NOT NULL,
+    controller_serial_no INT NOT NULL,
+    door_1 BOOLEAN NOT NULL DEFAULT FALSE,
+    door_2 BOOLEAN NOT NULL DEFAULT FALSE,
+    door_3 BOOLEAN NOT NULL DEFAULT FALSE,
+    door_4 BOOLEAN NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (identifier, controller_serial_no)
+);
+
+-- Outbox table polled by watcher.py to synchronize door controllers
+CREATE TABLE IF NOT EXISTS uhppoted.uhppoted_updates (
+    rowid int4 DEFAULT nextval('uhppoted.newtable_rowid_seq'::regclass) NOT NULL,
+    record_date date NOT NULL,
+    table_change varchar NOT NULL,
+    synched bool NOT NULL,
+    controller_serial_no int NOT NULL,
+    CONSTRAINT newtable_pk PRIMARY KEY (rowid)
+);
+
+-- Used to generate an event-specific list of weekdays with 1st card permissions
+CREATE OR REPLACE FUNCTION uhppoted.f_get_weekdays_json(p_date DATE)
+RETURNS JSONB AS $$
+DECLARE
+    v_dow INT;
+BEGIN
+    -- EXTRACT(ISODOW FROM date): 1 = Monday, 2 = Tuesday, ..., 7 = Sunday
+    v_dow := EXTRACT(ISODOW FROM p_date);
+    RETURN jsonb_build_object(
+        'monday', (v_dow = 1),
+        'tuesday', (v_dow = 2),
+        'wednesday', (v_dow = 3),
+        'thursday', (v_dow = 4),
+        'friday', (v_dow = 5),
+        'saturday', (v_dow = 6),
+        'sunday', (v_dow = 7)
+    );
+END;
+$$ LANGUAGE plpgsql IMMUTABLE STRICT;
+
+-- Function to extract view rows by controller_id as a JSONB array
+CREATE OR REPLACE FUNCTION uhppoted.v_view_to_json_filtered(
+    p_view_name regclass,
+    p_filter_column text,
+    p_filter_value anyelement
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_result jsonb;
+BEGIN
+    EXECUTE format('
+        SELECT COALESCE(
+            jsonb_agg(to_jsonb(t) - %L),
+            ''[]''::jsonb
+        )
+        FROM %s t
+        WHERE t.%I = $1',
+        p_filter_column,
+        p_view_name,
+        p_filter_column
+    )
+    INTO v_result
+    USING p_filter_value;
+
+    RETURN v_result;
+END;
+$$;
+
+-- Static Time Profiles
+CREATE OR REPLACE VIEW uhppoted.v_static_timeprofile AS
+WITH times AS (
+    SELECT DISTINCT
+        start_month,
+        end_month,
+        start_time,
+        end_time,
+        gp.start_day_of_month,
+        gp.end_day_of_month,
+        group_id,
+        d.controller_serial_no
+    FROM key_fobs.group_permissions gp
+    INNER JOIN door_controller.door d
+        ON d.door_id = gp.door_id
+),
+base_result AS (
+    SELECT
+        to_date(concat(t.start_day_of_month::text, '-', t.start_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS start_date,
+        to_date(concat(t.end_day_of_month::text, '-', t.end_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text) AS end_date,
+        g.days weekdays,
+        jsonb_build_object('start', t.start_time, 'end', t.end_time) segment_1,
+        0 AS linked_profile_id,
+        t.controller_serial_no AS controller_serial_no,
+        t.start_time,
+        t.end_time,
+        g.group_id
+    FROM times t
+    INNER JOIN key_fobs.groups g
+        ON t.group_id = g.group_id
+)
+SELECT
+    row_number() OVER (
+        PARTITION BY controller_serial_no
+        ORDER BY start_date, start_time, end_date, end_time
+    ) + 1 AS profile_id,
+    group_id,
+    start_date,
+    end_date,
+    weekdays,
+    segment_1,
+    jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_2,
+    jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_3,
+    linked_profile_id,
+    controller_serial_no AS controller_id
+FROM base_result
+ORDER BY controller_serial_no, profile_id;
+
+-- Event Time Profiles (HOA / Clubhouse rentals for today in America/New_York)
+CREATE OR REPLACE VIEW uhppoted.v_event_timeprofile AS
+WITH events AS (
+    SELECT
+        reservation_id,
+        door_id,
+        uhppoted.f_get_weekdays_json(reservation_date) AS weekdays,
+        reservation_date,
+        from_time AS start_time,
+        to_time AS end_time,
+        kk.property_id
+    FROM key_fobs.clubhouse_reservations kk
+    WHERE reservation_date = (NOW() AT TIME ZONE 'America/New_York')::DATE
+      AND payment_made = true
+      AND deposit_on_file = true
+      AND agreement_received = true
+)
+SELECT DISTINCT
+    row_number() OVER (
+        PARTITION BY dc.serial_number
+        ORDER BY tp.start_time ASC, tp.end_time ASC, tp.reservation_id ASC
+    ) + 100 AS profile_id,
+    tp.reservation_date AS start_date,
+    tp.reservation_date AS end_date,
+    tp.weekdays,
+    jsonb_build_object('start', tp.start_time, 'end', tp.end_time) AS segment_1,
+    jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_2,
+    jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_3,
+    0 AS linked_profile_id,
+    dc.ip_address,
+    dc.serial_number AS controller_id,
+    property_id,
+    tp.door_id,
+    tp.start_time
+FROM events tp
+INNER JOIN door_controller.door d
+    ON d.door_id = tp.door_id
+INNER JOIN door_controller.controller dc
+    ON dc.serial_number = d.controller_serial_no
+ORDER BY dc.serial_number, profile_id;
+
+-- Function to retrieve the static time profile ID for a card based on group_id and door_no
+CREATE OR REPLACE FUNCTION uhppoted.f_get_static_timeprofileid(
+    p_group_id int,
+    p_door_no int,
+    p_controller_serial_no int
+)
+RETURNS int
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT COALESCE(
+        (
+            SELECT stp.profile_id
+            FROM uhppoted.v_static_timeprofile stp
+            INNER JOIN key_fobs.group_permissions gp
+                ON gp.group_id = stp.group_id
+            INNER JOIN door_controller.door d
+                ON gp.door_id = d.door_id
+            WHERE gp.group_id = p_group_id
+              AND d.controller_serial_no = p_controller_serial_no
+              AND d.door_no = p_door_no
+            LIMIT 1
+        ),
+        0
+    );
+$$;
+
+-- Function to retrieve the event time profile ID for a card based on property_id and event details
+CREATE OR REPLACE FUNCTION uhppoted.f_get_event_timeprofileid(
+    p_property_id int,
+    p_start_date date,
+    p_start_time time,
+    p_door_no int,
+    p_controller_serial_no int
+)
+RETURNS int
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT COALESCE(
+        (
+            SELECT stp.profile_id
+            FROM uhppoted.v_event_timeprofile stp
+            INNER JOIN door_controller.door d
+                ON stp.door_id = d.door_id
+            WHERE stp.start_date = p_start_date
+              AND stp.start_time = p_start_time
+              AND d.controller_serial_no = p_controller_serial_no
+              AND d.door_no = p_door_no
+              AND stp.property_id = p_property_id
+            LIMIT 1
+        ),
+        0
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION uhppoted.f_get_event_type(
+    p_start_date date,
+    p_start_time time,
+    p_door_no int,
+    p_controller_serial_no int
+)
+RETURNS text
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT chr.event_type
+    FROM key_fobs.clubhouse_reservations chr
+    INNER JOIN door_controller.door d
+        ON chr.door_id = d.door_id
+    WHERE chr.reservation_date = p_start_date
+      AND chr.from_time = p_start_time
+      AND d.door_no = p_door_no
+      AND d.controller_serial_no = p_controller_serial_no;
+$$;
+
+-- FirstCard helper function
+CREATE OR REPLACE FUNCTION uhppoted.f_get_firstcard_perms(
+    p_identifier text,
+    p_controller_serial_no int
+)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT
+        jsonb_build_object(
+            'door_1', f.door_1,
+            'door_2', f.door_2,
+            'door_3', f.door_3,
+            'door_4', f.door_4
+        ) firstcard
+    FROM uhppoted.firstcard f
+    WHERE f.identifier = p_identifier
+      AND f.controller_serial_no = p_controller_serial_no;
+$$;
+
+-- Consolidated Card Permissions View
+CREATE OR REPLACE VIEW uhppoted.v_card_consolidated AS
+WITH ref_time AS (
+    SELECT NOW() AT TIME ZONE 'America/New_York' AS now_ny
+),
+static_base AS (
+    SELECT
+        kf.fob_id,
+        p.property_id,
+        d.controller_serial_no AS controller_id,
+        MAX(pgp.group_id) AS group_id,
+        MIN(
+            CASE
+                WHEN (gp.start_month < gp.end_month) OR
+                     (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) +
+                    (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1) +
+                    (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                ELSE
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) +
+                    (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+            END
+        )::DATE AS static_start_date,
+        MAX(
+            CASE
+                WHEN (gp.start_month < gp.end_month) OR
+                     (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) +
+                    (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) +
+                    (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                ELSE
+                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1) +
+                    (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+            END
+        )::DATE AS static_end_date
+    FROM key_fobs.keyfobs kf
+    INNER JOIN key_fobs.properties p
+        ON kf.property_id = p.property_id
+    INNER JOIN key_fobs.property_group_permissions pgp
+        ON p.property_id = pgp.property_id
+    INNER JOIN key_fobs.group_permissions gp
+        ON gp.group_id = pgp.group_id
+    INNER JOIN door_controller.door d
+        ON d.door_id = gp.door_id
+    CROSS JOIN ref_time r
+    GROUP BY kf.fob_id, p.property_id, d.controller_serial_no
+),
+active_reservations AS (
+    SELECT
+        chr.property_id,
+        d.controller_serial_no AS controller_id,
+        chr.reservation_date,
+        chr.from_time,
+        MAX(CASE WHEN d.door_no = 1 THEN chr.event_type END) AS event_type_d1,
+        MAX(CASE WHEN d.door_no = 2 THEN chr.event_type END) AS event_type_d2,
+        MAX(CASE WHEN d.door_no = 3 THEN chr.event_type END) AS event_type_d3,
+        MAX(CASE WHEN d.door_no = 4 THEN chr.event_type END) AS event_type_d4
+    FROM key_fobs.clubhouse_reservations chr
+    INNER JOIN door_controller.door d
+        ON d.door_id = chr.door_id
+    CROSS JOIN ref_time r
+    WHERE chr.reservation_date = r.now_ny::DATE
+      AND chr.payment_made = TRUE
+      AND chr.deposit_on_file = TRUE
+      AND chr.agreement_received = TRUE
+    GROUP BY chr.property_id, d.controller_serial_no, chr.reservation_date, chr.from_time
+)
+SELECT
+    sb.fob_id AS card_number,
+    LEAST(sb.static_start_date, COALESCE(ar.reservation_date, sb.static_start_date)) AS start_date,
+    GREATEST(sb.static_end_date, COALESCE(ar.reservation_date, sb.static_end_date)) AS end_date,
+    JSONB_BUILD_OBJECT(
+        'door1', CASE
+                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 1, sb.controller_id) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 1, sb.controller_id), 0) >= 2
+                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 1, sb.controller_id)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 1, sb.controller_id), 0)
+                 END,
+        'door2', CASE
+                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 2, sb.controller_id) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 2, sb.controller_id), 0) >= 2
+                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 2, sb.controller_id)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 2, sb.controller_id), 0)
+                 END,
+        'door3', CASE
+                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 3, sb.controller_id) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 3, sb.controller_id), 0) >= 2
+                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 3, sb.controller_id)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 3, sb.controller_id), 0)
+                 END,
+        'door4', CASE
+                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 4, sb.controller_id) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 4, sb.controller_id), 0) >= 2
+                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 4, sb.controller_id)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 4, sb.controller_id), 0)
+                 END
+    ) AS doors,
+    0 AS pin,
+    JSONB_BUILD_OBJECT(
+        '1', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d1, sb.controller_id) ->> 'door_1')::BOOLEAN, FALSE),
+        '2', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d2, sb.controller_id) ->> 'door_2')::BOOLEAN, FALSE),
+        '3', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d3, sb.controller_id) ->> 'door_3')::BOOLEAN, FALSE),
+        '4', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d4, sb.controller_id) ->> 'door_4')::BOOLEAN, FALSE)
+    ) AS firstcard,
+    sb.controller_id
+FROM static_base sb
+LEFT JOIN active_reservations ar
+    ON ar.property_id = sb.property_id
+   AND ar.controller_id = sb.controller_id;
+
+-- Door-level FirstCard schedule view
+CREATE OR REPLACE VIEW uhppoted.v_door_firstcard AS
+WITH active_events AS (
+    SELECT DISTINCT
+        d.controller_serial_no AS controller_id,
+        d.door_no AS door_id,
+        chr.from_time AS start_time,
+        chr.to_time AS end_time,
+        1 AS active_mode,
+        3 AS inactive_mode,
+        uhppoted.f_get_weekdays_json(chr.reservation_date) AS weekdays
+    FROM key_fobs.clubhouse_reservations chr
+    INNER JOIN door_controller.door d
+        ON d.door_id = chr.door_id
+    CROSS JOIN (SELECT NOW() AT TIME ZONE 'America/New_York' AS now_ny) r
+    WHERE chr.reservation_date = r.now_ny::DATE
+      AND chr.payment_made = TRUE
+      AND chr.deposit_on_file = TRUE
+      AND chr.agreement_received = TRUE
+)
+SELECT
+    controller_id,
+    door_id,
+    TO_CHAR(start_time, 'HH24:MI') AS start_time,
+    TO_CHAR(end_time, 'HH24:MI') AS end_time,
+    active_mode,
+    inactive_mode,
+    weekdays
+FROM active_events;

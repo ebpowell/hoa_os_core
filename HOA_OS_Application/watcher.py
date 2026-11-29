@@ -101,6 +101,13 @@ class Watcher:
 
         return []
 
+    _TIER1_SYNC_ORDER = {
+        "static_time_profile": 0,
+        "event_time_profile": 1,
+        "door_firstcard": 2,
+        "card": 3,
+    }
+
     def get_pending_tier1_changes(self, controller_id: int) -> List[str]:
         cur = self.db_con.cursor()
         try:
@@ -109,7 +116,9 @@ class Watcher:
                 (controller_id,),
             )
             rows = cur.fetchall()
-            return [row[0] for row in rows]
+            changes = [row[0] for row in rows]
+            changes.sort(key=lambda tc: self._TIER1_SYNC_ORDER.get(tc, 99))
+            return changes
         except Exception as e:
             log_error(f"Error fetching pending Tier 1 updates for controller {controller_id}: {e}")
             raise
