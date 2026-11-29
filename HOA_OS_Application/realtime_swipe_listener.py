@@ -89,6 +89,7 @@ class SwipeListener:
         """Initializes database connection and loads controller details."""
         try:
             self.db_conn = connect(self.connect_string)
+            self.db_conn.autocommit = True
             self.load_controller_mappings()
         except Exception as e:
             log_error(f"Error initializing database connection: {e}")
@@ -99,6 +100,7 @@ class SwipeListener:
         try:
             if self.db_conn is None or self.db_conn.closed:
                 self.db_conn = connect(self.connect_string)
+                self.db_conn.autocommit = True
             else:
                 with self.db_conn.cursor() as cur:
                     cur.execute("SELECT 1")
@@ -110,6 +112,7 @@ class SwipeListener:
             except Exception:
                 pass
             self.db_conn = connect(self.connect_string)
+            self.db_conn.autocommit = True
 
     def load_controller_mappings(self):
         """Loads controller IP addresses mapped by controller_serial_no."""
