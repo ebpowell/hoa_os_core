@@ -42,6 +42,7 @@ class Watcher:
         if not self.connect_string:
             raise ValueError("settings.postgres_connect_string not found in configuration.")
         self.db_con = connect(self.connect_string)
+        self.db_con.autocommit = True
         self.controllers = self.get_controllers_from_db()
 
     def ensure_connection(self):
@@ -49,6 +50,7 @@ class Watcher:
         try:
             if self.db_con is None or self.db_con.closed:
                 self.db_con = connect(self.connect_string)
+                self.db_con.autocommit = True
             else:
                 with self.db_con.cursor() as cur:
                     cur.execute("SELECT 1")
@@ -60,6 +62,7 @@ class Watcher:
             except Exception:
                 pass
             self.db_con = connect(self.connect_string)
+            self.db_con.autocommit = True
 
     def __del__(self):
         if hasattr(self, 'db_con') and self.db_con and not self.db_con.closed:

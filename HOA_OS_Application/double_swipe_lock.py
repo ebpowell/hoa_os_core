@@ -149,10 +149,9 @@ class DoubleSwipeLock:
                         JOIN key_fobs.property_group_permissions pgp ON pgp.property_id = kf.property_id
                         JOIN key_fobs.groups g ON g.group_id = pgp.group_id
                         WHERE kf.fob_id = %s
-                          AND kf.active = TRUE
-                          AND (g.group_name ILIKE '%board%' 
-                               OR g.group_name ILIKE '%admin%' 
-                               OR g.group_name ILIKE '%manager%')
+                          AND (g.name ILIKE '%%board%%'
+                               OR g.name ILIKE '%%admin%%'
+                               OR g.name ILIKE '%%manager%%')
                         LIMIT 1;
                         """,
                         (card_no,),
@@ -169,7 +168,6 @@ class DoubleSwipeLock:
                         JOIN key_fobs.group_permissions gp ON gp.group_id = pgp.group_id
                         JOIN door_controller.door d ON d.door_id = gp.door_id
                         WHERE kf.fob_id = %s
-                          AND kf.active = TRUE
                           AND (d.controller_serial_no = %s OR d.controller = %s)
                           AND d.door_no = %s
                         LIMIT 1;
@@ -179,7 +177,7 @@ class DoubleSwipeLock:
                     if cur.fetchone():
                         return True
 
-                    # 3. Check if card belongs to active reservation for this door today
+                    # 3. Check if card belongs to an approved reservation for this door today
                     cur.execute(
                         """
                         SELECT 1
@@ -187,8 +185,10 @@ class DoubleSwipeLock:
                         JOIN key_fobs.clubhouse_reservations chr ON chr.property_id = kf.property_id
                         JOIN door_controller.door d ON d.door_id = chr.door_id
                         WHERE kf.fob_id = %s
-                          AND kf.active = TRUE
-                          AND chr.reservation_date = CURRENT_DATE
+                          AND chr.reservation_date = (NOW() AT TIME ZONE 'America/New_York')::DATE
+                          AND chr.payment_made = TRUE
+                          AND chr.deposit_on_file = TRUE
+                          AND chr.agreement_received = TRUE
                           AND (d.controller_serial_no = %s OR d.controller = %s)
                           AND d.door_no = %s
                         LIMIT 1;
@@ -199,8 +199,8 @@ class DoubleSwipeLock:
 
         except Exception as e:
             log_warning(f"Error checking card authorization in database: {e}")
-            # Fall back to permitting if DB lookup fails
-            return True
+            # Fail closed on DB lookup error so unauthorized cards cannot lock doors
+            return False
 
     def get_cardholder_description(self, card_no: int) -> str:
         """Retrieves user/cardholder details for audit logging."""
