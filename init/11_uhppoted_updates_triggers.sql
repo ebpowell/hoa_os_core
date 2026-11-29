@@ -188,3 +188,36 @@ CREATE TRIGGER trg_property_group_permissions_uhppoted_updates
 AFTER INSERT OR UPDATE OR DELETE ON key_fobs.property_group_permissions
 FOR EACH STATEMENT
 EXECUTE FUNCTION uhppoted.f_trg_property_group_permissions_update();
+
+
+-- -----------------------------------------------------------------------------
+-- 5. Metadata Timestamp Trigger for uhppoted.uhppoted_updates
+--    - Populates created_timestamp on INSERT if not provided
+--    - Populates pushed_timestamp when synched is set to TRUE
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION uhppoted.f_trg_uhppoted_updates_timestamps()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.created_timestamp IS NULL THEN
+            NEW.created_timestamp := CURRENT_TIMESTAMP;
+        END IF;
+        IF NEW.synched IS TRUE AND NEW.pushed_timestamp IS NULL THEN
+            NEW.pushed_timestamp := CURRENT_TIMESTAMP;
+        END IF;
+    ELSIF TG_OP = 'UPDATE' THEN
+        IF NEW.synched IS TRUE AND OLD.synched IS DISTINCT FROM TRUE THEN
+            NEW.pushed_timestamp := COALESCE(NEW.pushed_timestamp, CURRENT_TIMESTAMP);
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_uhppoted_updates_timestamps ON uhppoted.uhppoted_updates;
+
+CREATE TRIGGER trg_uhppoted_updates_timestamps
+BEFORE INSERT OR UPDATE ON uhppoted.uhppoted_updates
+FOR EACH ROW
+EXECUTE FUNCTION uhppoted.f_trg_uhppoted_updates_timestamps();

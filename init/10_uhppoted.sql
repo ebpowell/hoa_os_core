@@ -33,8 +33,16 @@ CREATE TABLE IF NOT EXISTS uhppoted.uhppoted_updates (
     table_change varchar NOT NULL,
     synched bool NOT NULL,
     controller_serial_no int NOT NULL,
+    created_timestamp timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    pushed_timestamp timestamptz NULL,
     CONSTRAINT newtable_pk PRIMARY KEY (rowid)
 );
+
+-- Ensure metadata timestamp columns exist on pre-existing databases
+ALTER TABLE uhppoted.uhppoted_updates
+    ADD COLUMN IF NOT EXISTS created_timestamp timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE uhppoted.uhppoted_updates
+    ADD COLUMN IF NOT EXISTS pushed_timestamp timestamptz NULL;
 
 -- Used to generate an event-specific list of weekdays with 1st card permissions
 CREATE OR REPLACE FUNCTION uhppoted.f_get_weekdays_json(p_date DATE)

@@ -227,8 +227,8 @@ class Watcher:
         cur = self.db_con.cursor()
         try:
             query = sql.SQL(
-                "INSERT INTO uhppoted.uhppoted_updates (record_date, table_change, synched, controller_serial_no) "
-                "VALUES (CURRENT_DATE, %s, TRUE, %s)"
+                "INSERT INTO uhppoted.uhppoted_updates (record_date, table_change, synched, controller_serial_no, pushed_timestamp) "
+                "VALUES (CURRENT_DATE, %s, TRUE, %s, CURRENT_TIMESTAMP)"
             )
             cur.execute(query, ("event_time_profile", controller_id))
             self.db_con.commit()
@@ -244,7 +244,7 @@ class Watcher:
         cur = self.db_con.cursor()
         try:
             query = sql.SQL(
-                "UPDATE uhppoted.uhppoted_updates SET synched = TRUE "
+                "UPDATE uhppoted.uhppoted_updates SET synched = TRUE, pushed_timestamp = CURRENT_TIMESTAMP "
                 "WHERE controller_serial_no = %s AND table_change = %s AND synched = FALSE"
             )
             cur.execute(query, (controller_id, table_change))

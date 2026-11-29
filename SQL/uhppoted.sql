@@ -31,6 +31,8 @@ CREATE TABLE uhppoted.uhppoted_updates (
 	table_change varchar NOT NULL,
 	synched bool NOT NULL,
 	controller_serial_no int NOT NULL,
+	created_timestamp timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	pushed_timestamp timestamptz NULL,
 	CONSTRAINT newtable_pk PRIMARY KEY (rowid)
 );
 
