@@ -25,9 +25,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
-# Copy requirements and install Python packages
-COPY requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt
+# Copy edge requirements and install Python packages
+COPY requirements_edge.txt /app/requirements_edge.txt
+RUN pip install --no-cache-dir --prefer-binary -r /app/requirements_edge.txt
 # Copy application codebase
 COPY HOA_OS_Application /app/HOA_OS_Application
 COPY DocumentProcessing /app/DocumentProcessing

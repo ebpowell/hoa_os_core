@@ -1,9 +1,6 @@
 requests
-#requests.auth
-requests.html
 psycopg2-binary
-PyYaml
-web-browser
+PyYAML
 Flask
 waitress
 pyOpenSSL
