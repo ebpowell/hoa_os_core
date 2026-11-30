@@ -324,10 +324,10 @@ class ConformanceVerifier:
 
             cur.execute(
                 """
-                SELECT audit_id, username, action, details, timestamp
+                SELECT log_id, username, action, details, created_at
                 FROM key_fobs.audit_logs
-                WHERE timestamp >= NOW() - (%s * INTERVAL '1 minute')
-                ORDER BY audit_id DESC
+                WHERE created_at >= NOW() - (%s * INTERVAL '1 minute')
+                ORDER BY log_id DESC
                 LIMIT 15;
                 """,
                 (minutes,),
