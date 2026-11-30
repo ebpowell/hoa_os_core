@@ -7,8 +7,9 @@ hardware synchronization and verification methods.
 """
 
 import json
-from datetime import date, time
+from datetime import date, datetime, time
 from typing import Optional, Union, Dict, Any
+from zoneinfo import ZoneInfo
 
 import httpx
 from uhppoted.structs import FirstCard, Weekdays, DoorMode
@@ -254,3 +255,11 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
             return False
 
         return True
+
+    async def sync_controller_time(
+        self, controller: int, timezone_name: str = "America/New_York"
+    ) -> bool:
+        """Synchronizes a controller's hardware RTC to the target local timezone."""
+        now_local = datetime.now(ZoneInfo(timezone_name)).replace(tzinfo=None)
+        res = self.uhppote_client.set_time(int(controller), now_local)
+        return bool(res and getattr(res, "datetime", None))

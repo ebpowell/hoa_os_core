@@ -333,6 +333,7 @@ static_base AS (
 ),
 active_reservations AS (
     SELECT
+        kf.fob_id,
         chr.property_id,
         d.controller_serial_no AS controller_id,
         chr.reservation_date,
@@ -342,6 +343,8 @@ active_reservations AS (
         MAX(CASE WHEN d.door_no = 3 THEN chr.event_type END) AS event_type_d3,
         MAX(CASE WHEN d.door_no = 4 THEN chr.event_type END) AS event_type_d4
     FROM key_fobs.clubhouse_reservations chr
+    INNER JOIN key_fobs.keyfobs kf
+        ON kf.property_id = chr.property_id
     INNER JOIN door_controller.door d
         ON d.door_id = chr.door_id
     CROSS JOIN ref_time r
@@ -349,49 +352,56 @@ active_reservations AS (
       AND chr.payment_made = TRUE
       AND chr.deposit_on_file = TRUE
       AND chr.agreement_received = TRUE
-    GROUP BY chr.property_id, d.controller_serial_no, chr.reservation_date, chr.from_time
+    GROUP BY kf.fob_id, chr.property_id, d.controller_serial_no, chr.reservation_date, chr.from_time
 )
 SELECT
-    sb.fob_id AS card_number,
-    LEAST(sb.static_start_date, COALESCE(ar.reservation_date, sb.static_start_date)) AS start_date,
-    GREATEST(sb.static_end_date, COALESCE(ar.reservation_date, sb.static_end_date)) AS end_date,
+    COALESCE(sb.fob_id, ar.fob_id) AS card_number,
+    LEAST(
+        COALESCE(sb.static_start_date, ar.reservation_date),
+        COALESCE(ar.reservation_date, sb.static_start_date)
+    ) AS start_date,
+    GREATEST(
+        COALESCE(sb.static_end_date, ar.reservation_date),
+        COALESCE(ar.reservation_date, sb.static_end_date)
+    ) AS end_date,
     JSONB_BUILD_OBJECT(
         'door1', CASE
-                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 1, sb.controller_id) = 1 THEN 1
-                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 1, sb.controller_id), 0) >= 2
-                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 1, sb.controller_id)
-                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 1, sb.controller_id), 0)
+                     WHEN sb.group_id IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id, 1, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 1, COALESCE(sb.controller_id, ar.controller_id)), 0) >= 2
+                          THEN uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 1, COALESCE(sb.controller_id, ar.controller_id))
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 1, COALESCE(sb.controller_id, ar.controller_id)), 0)
                  END,
         'door2', CASE
-                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 2, sb.controller_id) = 1 THEN 1
-                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 2, sb.controller_id), 0) >= 2
-                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 2, sb.controller_id)
-                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 2, sb.controller_id), 0)
+                     WHEN sb.group_id IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id, 2, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 2, COALESCE(sb.controller_id, ar.controller_id)), 0) >= 2
+                          THEN uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 2, COALESCE(sb.controller_id, ar.controller_id))
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 2, COALESCE(sb.controller_id, ar.controller_id)), 0)
                  END,
         'door3', CASE
-                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 3, sb.controller_id) = 1 THEN 1
-                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 3, sb.controller_id), 0) >= 2
-                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 3, sb.controller_id)
-                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 3, sb.controller_id), 0)
+                     WHEN sb.group_id IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id, 3, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 3, COALESCE(sb.controller_id, ar.controller_id)), 0) >= 2
+                          THEN uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 3, COALESCE(sb.controller_id, ar.controller_id))
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 3, COALESCE(sb.controller_id, ar.controller_id)), 0)
                  END,
         'door4', CASE
-                     WHEN uhppoted.f_get_static_timeprofileid(sb.group_id, 4, sb.controller_id) = 1 THEN 1
-                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 4, sb.controller_id), 0) >= 2
-                          THEN uhppoted.f_get_event_timeprofileid(sb.property_id, ar.reservation_date, ar.from_time, 4, sb.controller_id)
-                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 4, sb.controller_id), 0)
+                     WHEN sb.group_id IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id, 4, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
+                     WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 4, COALESCE(sb.controller_id, ar.controller_id)), 0) >= 2
+                          THEN uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 4, COALESCE(sb.controller_id, ar.controller_id))
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 4, COALESCE(sb.controller_id, ar.controller_id)), 0)
                  END
     ) AS doors,
     0 AS pin,
     JSONB_BUILD_OBJECT(
-        '1', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d1, sb.controller_id) ->> 'door_1')::BOOLEAN, FALSE),
-        '2', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d2, sb.controller_id) ->> 'door_2')::BOOLEAN, FALSE),
-        '3', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d3, sb.controller_id) ->> 'door_3')::BOOLEAN, FALSE),
-        '4', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d4, sb.controller_id) ->> 'door_4')::BOOLEAN, FALSE)
+        '1', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d1, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_1')::BOOLEAN, FALSE),
+        '2', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d2, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_2')::BOOLEAN, FALSE),
+        '3', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d3, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_3')::BOOLEAN, FALSE),
+        '4', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d4, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_4')::BOOLEAN, FALSE)
     ) AS firstcard,
-    sb.controller_id
+    COALESCE(sb.controller_id, ar.controller_id) AS controller_id
 FROM static_base sb
-LEFT JOIN active_reservations ar
-    ON ar.property_id = sb.property_id
+FULL OUTER JOIN active_reservations ar
+    ON ar.fob_id = sb.fob_id
+   AND ar.property_id = sb.property_id
    AND ar.controller_id = sb.controller_id;
 
 -- Door-level FirstCard schedule view

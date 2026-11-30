@@ -305,7 +305,7 @@ class ConformanceVerifier:
                     """
                     SELECT *
                     FROM door_controller.t_keyswipes
-                    WHERE card_number = %s
+                    WHERE fob_id = %s
                     ORDER BY 1 DESC
                     LIMIT 15;
                     """,

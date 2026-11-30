@@ -1,7 +1,9 @@
 import asyncio
 import json
-from typing import List, Optional
-from datetime import datetime
+import os
+from typing import Dict, List, Optional, Tuple
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 try:
     from psycopg2 import connect, sql
 except (ImportError, Exception):
@@ -34,6 +36,8 @@ class Watcher:
         self.last_sync_time: Optional[datetime] = None
         self.connect_string = None
         self.db_con = None
+        self.timezone_name = os.getenv("CONTROLLER_TIMEZONE") or os.getenv("TZ") or "America/New_York"
+        self._last_clock_sync_key: Dict[int, Tuple[date, Optional[timedelta]]] = {}
         self._init_db()
 
     def _init_db(self):
@@ -68,6 +72,29 @@ class Watcher:
         if hasattr(self, 'db_con') and self.db_con and not self.db_con.closed:
             self.db_con.close()
 
+    async def sync_controller_clock_if_needed(self, controller_id: int) -> bool:
+        """Syncs controller hardware RTC on startup, daily rollover, and DST transitions."""
+        if not hasattr(self.u, "sync_controller_time"):
+            return False
+        now_local = datetime.now(ZoneInfo(self.timezone_name))
+        sync_key = (now_local.date(), now_local.utcoffset())
+        if self._last_clock_sync_key.get(controller_id) == sync_key:
+            return False
+        try:
+            ok = await self.u.sync_controller_time(controller_id, self.timezone_name)
+            if ok:
+                self._last_clock_sync_key[controller_id] = sync_key
+                log_info(
+                    f"Synchronized RTC for controller {controller_id} to "
+                    f"{now_local.strftime('%Y-%m-%d %H:%M:%S')} ({self.timezone_name})"
+                )
+            else:
+                log_warning(f"Controller {controller_id} rejected RTC clock synchronization.")
+            return bool(ok)
+        except Exception as e:
+            log_warning(f"Failed to synchronize RTC for controller {controller_id}: {e}")
+            return False
+
     async def sync_controllers(self):
         self.ensure_connection()
         # Refresh controller list on each cycle in case topology changed
@@ -77,6 +104,7 @@ class Watcher:
         for controller_id in self.controllers:
             log_info(f"Synchronizing controller {controller_id}")
             try:
+                await self.sync_controller_clock_if_needed(controller_id=controller_id)
                 await self.get_changes_since_last_sync(controller_id=controller_id)
             except Exception as e:
                 log_error(f"Error synchronizing controller {controller_id}: {e}")

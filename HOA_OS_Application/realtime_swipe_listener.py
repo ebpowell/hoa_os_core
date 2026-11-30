@@ -55,7 +55,8 @@ class SwipeListener:
         self.db_conn = None
         self._init_db()
 
-        # Timezone configuration: Controller events arrive in UTC; records are stored in Eastern Time (America/New_York)
+        # Timezone configuration: Controller RTCs are synced to Eastern Time (America/New_York);
+        # can be overridden via CONTROLLER_TIMEZONE if a controller runs in UTC.
         settings_cfg = self.config.get("settings", {})
         target_tz_name = (
             os.getenv("TARGET_TIMEZONE")
@@ -71,12 +72,12 @@ class SwipeListener:
         ctrl_tz_name = (
             os.getenv("CONTROLLER_TIMEZONE")
             or settings_cfg.get("controller_timezone")
-            or "UTC"
+            or target_tz_name
         )
         try:
             self.controller_tz = ZoneInfo(ctrl_tz_name)
         except Exception:
-            self.controller_tz = ZoneInfo("UTC")
+            self.controller_tz = self.target_tz
 
         # Initialize double-swipe and early-close lock handler
         self.double_swipe_lock = DoubleSwipeLock(
