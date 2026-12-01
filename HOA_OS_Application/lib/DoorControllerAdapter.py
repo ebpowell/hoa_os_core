@@ -6,6 +6,7 @@ instance (`self.uhppote_client`) inside `__init__` and using it across all
 hardware synchronization and verification methods.
 """
 
+import asyncio
 import json
 from datetime import date, datetime, time
 from typing import Optional, Union, Dict, Any
@@ -18,6 +19,7 @@ from HOA_OS_Application.lib.base import (
     DoorAccessCard,
     create_uhppote_client,
 )
+from HOA_OS_Application.lib.utils import log_warning
 
 
 class UhppoteRestProvider(BaseDoorControllerProvider):
@@ -162,58 +164,62 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
         )
 
     async def verify_card_state(
-        self, controller: int, json_data: Union[dict, str]
+        self, controller: int, json_data: Union[dict, str], retries: int = 3, retry_delay: float = 0.1
     ) -> bool:
         """Reads the live UHPPOTE card and compares it to the desired DB payload."""
         data = json.loads(json_data) if isinstance(json_data, str) else json_data
         card_number = int(data["card_number"])
-        live = self.uhppote_client.get_card(controller, card_number)
-        if live is None:
-            return False
-
         expected_permissions = {
             1: int(data.get("doors", {}).get("door1", 0)),
             2: int(data.get("doors", {}).get("door2", 0)),
             3: int(data.get("doors", {}).get("door3", 0)),
             4: int(data.get("doors", {}).get("door4", 0)),
         }
-        current_permissions = {
-            1: int(getattr(live, "door_1", 0)),
-            2: int(getattr(live, "door_2", 0)),
-            3: int(getattr(live, "door_3", 0)),
-            4: int(getattr(live, "door_4", 0)),
-        }
-        if current_permissions != expected_permissions:
-            return False
-
         expected_firstcard = {
             1: bool(data.get("firstcard", {}).get("1", False)),
             2: bool(data.get("firstcard", {}).get("2", False)),
             3: bool(data.get("firstcard", {}).get("3", False)),
             4: bool(data.get("firstcard", {}).get("4", False)),
         }
-        if getattr(live, "firstcard", {}) != expected_firstcard:
-            return False
+        expected_start = date.fromisoformat(data["start_date"])
+        expected_end = date.fromisoformat(data["end_date"])
+        expected_pin = int(data.get("pin", 0))
 
-        if date.fromisoformat(data["start_date"]) != live.start_date:
-            return False
-        if date.fromisoformat(data["end_date"]) != live.end_date:
-            return False
-        if int(data.get("pin", 0)) != int(getattr(live, "pin", 0)):
-            return False
+        last_reason = "no response"
+        for attempt in range(max(1, retries)):
+            live = self.uhppote_client.get_card(controller, card_number)
+            if live is None:
+                last_reason = "get_card returned None"
+            else:
+                current_permissions = {
+                    1: int(getattr(live, "door_1", 0)),
+                    2: int(getattr(live, "door_2", 0)),
+                    3: int(getattr(live, "door_3", 0)),
+                    4: int(getattr(live, "door_4", 0)),
+                }
+                if current_permissions != expected_permissions:
+                    last_reason = f"doors mismatch expected={expected_permissions} live={current_permissions}"
+                elif getattr(live, "firstcard", {}) != expected_firstcard:
+                    last_reason = f"firstcard mismatch expected={expected_firstcard} live={getattr(live, 'firstcard', {})}"
+                elif expected_start != live.start_date or expected_end != live.end_date:
+                    last_reason = f"dates mismatch expected={expected_start}..{expected_end} live={live.start_date}..{live.end_date}"
+                elif expected_pin != int(getattr(live, "pin", 0)):
+                    last_reason = f"pin mismatch expected={expected_pin} live={getattr(live, 'pin', 0)}"
+                else:
+                    return True
 
-        return True
+            if attempt + 1 < retries:
+                await asyncio.sleep(retry_delay)
+
+        log_warning(f"verify_card_state failed for controller={controller} card={card_number}: {last_reason}")
+        return False
 
     async def verify_time_profile_state(
-        self, controller: int, json_data: Union[dict, str]
+        self, controller: int, json_data: Union[dict, str], retries: int = 3, retry_delay: float = 0.1
     ) -> bool:
         """Reads the live UHPPOTE time profile and compares it to the desired DB payload."""
         data = json.loads(json_data) if isinstance(json_data, str) else json_data
         profile_id = int(data["profile_id"])
-        live = self.uhppote_client.get_time_profile(controller, profile_id)
-        if live is None:
-            return False
-
         weekdays = data.get("weekdays", {})
         expected_weekdays = {
             "monday": bool(weekdays.get("monday", False)),
@@ -224,37 +230,61 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
             "saturday": bool(weekdays.get("saturday", False)),
             "sunday": bool(weekdays.get("sunday", False)),
         }
-        current_weekdays = {
-            "monday": bool(getattr(live, "monday", False)),
-            "tuesday": bool(getattr(live, "tuesday", False)),
-            "wednesday": bool(getattr(live, "wednesday", False)),
-            "thursday": bool(getattr(live, "thursday", False)),
-            "friday": bool(getattr(live, "friday", False)),
-            "saturday": bool(getattr(live, "saturday", False)),
-            "sunday": bool(getattr(live, "sunday", False)),
+        expected_start = date.fromisoformat(data["start_date"])
+        expected_end = date.fromisoformat(data["end_date"])
+        expected_segments = {
+            idx: (
+                time.fromisoformat(data[f"segment_{idx}"]["start"]).replace(second=0, microsecond=0),
+                time.fromisoformat(data[f"segment_{idx}"]["end"]).replace(second=0, microsecond=0),
+            )
+            for idx in range(1, 4)
         }
-        if current_weekdays != expected_weekdays:
-            return False
+        expected_linked = int(data.get("linked_profile_id", 0))
 
-        if date.fromisoformat(data["start_date"]) != live.start_date:
-            return False
-        if date.fromisoformat(data["end_date"]) != live.end_date:
-            return False
+        last_reason = "no response"
+        for attempt in range(max(1, retries)):
+            live = self.uhppote_client.get_time_profile(controller, profile_id)
+            if live is None:
+                last_reason = "get_time_profile returned None"
+            else:
+                current_weekdays = {
+                    "monday": bool(getattr(live, "monday", False)),
+                    "tuesday": bool(getattr(live, "tuesday", False)),
+                    "wednesday": bool(getattr(live, "wednesday", False)),
+                    "thursday": bool(getattr(live, "thursday", False)),
+                    "friday": bool(getattr(live, "friday", False)),
+                    "saturday": bool(getattr(live, "saturday", False)),
+                    "sunday": bool(getattr(live, "sunday", False)),
+                }
+                if current_weekdays != expected_weekdays:
+                    last_reason = f"weekdays mismatch expected={expected_weekdays} live={current_weekdays}"
+                elif expected_start != live.start_date or expected_end != live.end_date:
+                    last_reason = f"dates mismatch expected={expected_start}..{expected_end} live={live.start_date}..{live.end_date}"
+                elif expected_linked != int(getattr(live, "linked_profile_id", 0)):
+                    last_reason = f"linked_profile_id mismatch expected={expected_linked} live={getattr(live, 'linked_profile_id', 0)}"
+                else:
+                    seg_mismatch = None
+                    for idx in range(1, 4):
+                        exp_s, exp_e = expected_segments[idx]
+                        cur_s = getattr(live, f"segment_{idx}_start")
+                        cur_e = getattr(live, f"segment_{idx}_end")
+                        if cur_s is not None:
+                            cur_s = cur_s.replace(second=0, microsecond=0)
+                        if cur_e is not None:
+                            cur_e = cur_e.replace(second=0, microsecond=0)
+                        if cur_s != exp_s or cur_e != exp_e:
+                            seg_mismatch = f"segment_{idx} mismatch expected={exp_s}-{exp_e} live={cur_s}-{cur_e}"
+                            break
+                    if seg_mismatch:
+                        last_reason = seg_mismatch
+                    else:
+                        return True
 
-        for idx in range(1, 4):
-            expected_start = time.fromisoformat(data[f"segment_{idx}"]["start"])
-            expected_end = time.fromisoformat(data[f"segment_{idx}"]["end"])
-            current_start = getattr(live, f"segment_{idx}_start")
-            current_end = getattr(live, f"segment_{idx}_end")
-            if current_start != expected_start or current_end != expected_end:
-                return False
+            if attempt + 1 < retries:
+                await asyncio.sleep(retry_delay)
 
-        if int(data.get("linked_profile_id", 0)) != int(
-            getattr(live, "linked_profile_id", 0)
-        ):
-            return False
-
-        return True
+        log_warning(f"verify_time_profile_state failed for controller={controller} profile={profile_id}: {last_reason}")
+        return False
 
     async def sync_controller_time(
         self, controller: int, timezone_name: str = "America/New_York"
