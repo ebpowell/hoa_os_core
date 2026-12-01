@@ -43,7 +43,7 @@ def query_controller(controller_sn: int, specific_card: int = None, dump_all: bo
             if card:
                 print(f"  Card Number  : {card.card_number}")
                 print(f"  Valid Range  : {card.start_date} to {card.end_date}")
-                print(f"  Doors (1-4)  : Door 1={card.doors[1]}, Door 2={card.doors[2]}, Door 3={card.doors[3]}, Door 4={card.doors[4]}")
+                print(f"  Doors (1-4)  : Door 1={card.door_1}, Door 2={card.door_2}, Door 3={card.door_3}, Door 4={card.door_4}")
                 print(f"  PIN Code     : {card.pin}")
                 print(f"  FirstCard    : {card.firstcard}")
             else:
