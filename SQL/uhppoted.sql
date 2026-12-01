@@ -106,7 +106,7 @@ END;
 $$;
 
 
--- Function to retreive the timeprofile for a card based on group_id and door_id
+-- Function to retreive the timeprofile for a card based on group_id, door_no, and controller
 drop function if exists uhppoted.f_get_static_timeprofileid(int, int, int) CASCADE;
 CREATE OR REPLACE FUNCTION uhppoted.f_get_static_timeprofileid(
     p_group_id int, 
@@ -122,12 +122,19 @@ AS $$
             SELECT stp.profile_id
             FROM uhppoted.v_static_timeprofile stp
             INNER JOIN key_fobs.group_permissions gp 
-                ON gp.group_id = stp.group_id 
+                ON gp.group_id = stp.group_id
+               AND gp.allow = TRUE
             INNER JOIN door_controller.door d 
                 ON gp.door_id = d.door_id
+               AND d.controller_serial_no = stp.controller_id
             WHERE gp.group_id = p_group_id 
               AND d.controller_serial_no = p_controller_serial_no
               AND d.door_no = p_door_no
+              AND stp.start_date = to_date(concat(gp.start_day_of_month::text, '-', gp.start_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text)
+              AND stp.end_date = to_date(concat(gp.end_day_of_month::text, '-', gp.end_month::text, '-', date_part('year'::text, (now() AT TIME ZONE 'America/New_York'))::text), 'DD-MM-YYYY'::text)
+              AND (stp.segment_1 ->> 'start')::time = gp.start_time
+              AND (stp.segment_1 ->> 'end')::time = gp.end_time
+            ORDER BY stp.profile_id
             LIMIT 1
         ),
         0
@@ -231,17 +238,18 @@ create or replace view uhppoted.v_static_timeprofile as
 with times as
 (
 	select distinct  
-		start_month, 
-		end_month, 
-		start_time, 
-		end_time, 
+		gp.start_month, 
+		gp.end_month, 
+		gp.start_time, 
+		gp.end_time, 
 		gp.start_day_of_month,
 		gp.end_day_of_month, 
-		group_id, 
+		gp.group_id, 
 		d.controller_serial_no
 	from key_fobs.group_permissions gp
 	inner join door_controller.door d 
 		on d.door_id = gp.door_id
+	where gp.allow = TRUE
 ),
 base_result as (
 	select 
@@ -261,7 +269,7 @@ base_result as (
 select 
 	row_number() over (
         partition by controller_serial_no
-		order by start_date, start_time, end_date, end_time
+		order by start_date, start_time, end_date, end_time, group_id
 	) +1 as profile_id,
 	group_id,
 	start_date,
@@ -373,39 +381,83 @@ CREATE OR REPLACE VIEW uhppoted.v_card_consolidated AS
 WITH ref_time AS (
     SELECT NOW() AT TIME ZONE 'America/New_York' AS now_ny
 ),
+suspended_props AS (
+    SELECT DISTINCT pgp.property_id
+    FROM key_fobs.property_group_permissions pgp
+    INNER JOIN key_fobs.groups g
+        ON g.group_id = pgp.group_id
+    WHERE g.group_id = 99
+       OR LOWER(g.name) = 'suspended'
+),
 static_base AS (
     SELECT 
         kf.fob_id,
         p.property_id,
         d.controller_serial_no AS controller_id,
-        MAX(pgp.group_id) AS group_id,
-        MIN(
-            CASE 
-                WHEN (gp.start_month < gp.end_month) OR 
-                     (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
-                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
-                    (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
-                WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
-                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1) + 
-                    (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
-                ELSE
-                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
-                    (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
-            END
+        BOOL_OR(sp.property_id IS NOT NULL) AS is_suspended,
+        MAX(CASE WHEN d.door_no = 1 AND gp.allow = TRUE AND g.group_id IS NOT NULL THEN pgp.group_id END) AS group_id_d1,
+        MAX(CASE WHEN d.door_no = 2 AND gp.allow = TRUE AND g.group_id IS NOT NULL THEN pgp.group_id END) AS group_id_d2,
+        MAX(CASE WHEN d.door_no = 3 AND gp.allow = TRUE AND g.group_id IS NOT NULL THEN pgp.group_id END) AS group_id_d3,
+        MAX(CASE WHEN d.door_no = 4 AND gp.allow = TRUE AND g.group_id IS NOT NULL THEN pgp.group_id END) AS group_id_d4,
+        COALESCE(
+            MIN(
+                CASE 
+                    WHEN (gp.start_month < gp.end_month) OR 
+                         (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
+                        (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                    WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1) + 
+                        (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                    ELSE
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
+                        (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                END
+            ) FILTER (WHERE gp.allow = TRUE),
+            MIN(
+                CASE 
+                    WHEN (gp.start_month < gp.end_month) OR 
+                         (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
+                        (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                    WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1) + 
+                        (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT - 1, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                    ELSE
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
+                        (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                END
+            )
         )::DATE AS static_start_date,
-        MAX(
-            CASE 
-                WHEN (gp.start_month < gp.end_month) OR 
-                     (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
-                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) + 
-                    (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
-                WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
-                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) + 
-                    (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
-                ELSE
-                    MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1) + 
-                    (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
-            END
+        COALESCE(
+            MAX(
+                CASE 
+                    WHEN (gp.start_month < gp.end_month) OR 
+                         (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) + 
+                        (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                    WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) + 
+                        (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                    ELSE
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1) + 
+                        (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                END
+            ) FILTER (WHERE gp.allow = TRUE),
+            MAX(
+                CASE 
+                    WHEN (gp.start_month < gp.end_month) OR 
+                         (gp.start_month = gp.end_month AND gp.start_day_of_month <= gp.end_day_of_month) THEN
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) + 
+                        (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                    WHEN DATE_PART('month', r.now_ny)::INT <= gp.end_month THEN
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1) + 
+                        (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                    ELSE
+                        MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1) + 
+                        (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
+                END
+            )
         )::DATE AS static_end_date
     FROM key_fobs.keyfobs kf
     INNER JOIN key_fobs.properties p 
@@ -414,6 +466,10 @@ static_base AS (
         ON p.property_id = pgp.property_id
     INNER JOIN key_fobs.group_permissions gp 
         ON gp.group_id = pgp.group_id
+    LEFT JOIN key_fobs.groups g
+        ON g.group_id = gp.group_id
+    LEFT JOIN suspended_props sp
+        ON sp.property_id = p.property_id
     INNER JOIN door_controller.door d 
         ON d.door_id = gp.door_id
     CROSS JOIN ref_time r
@@ -454,28 +510,32 @@ SELECT
     ) AS end_date,
     JSONB_BUILD_OBJECT(
         'door1', CASE 
-                     WHEN sb.group_id IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id, 1, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
+                     WHEN COALESCE(sb.is_suspended, FALSE) THEN 0
+                     WHEN sb.group_id_d1 IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id_d1, 1, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
                      WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 1, COALESCE(sb.controller_id, ar.controller_id)), 0) >= 2 
                           THEN uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 1, COALESCE(sb.controller_id, ar.controller_id))
-                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 1, COALESCE(sb.controller_id, ar.controller_id)), 0)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id_d1, 1, COALESCE(sb.controller_id, ar.controller_id)), 0)
                  END,
         'door2', CASE 
-                     WHEN sb.group_id IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id, 2, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
+                     WHEN COALESCE(sb.is_suspended, FALSE) THEN 0
+                     WHEN sb.group_id_d2 IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id_d2, 2, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
                      WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 2, COALESCE(sb.controller_id, ar.controller_id)), 0) >= 2 
                           THEN uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 2, COALESCE(sb.controller_id, ar.controller_id))
-                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 2, COALESCE(sb.controller_id, ar.controller_id)), 0)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id_d2, 2, COALESCE(sb.controller_id, ar.controller_id)), 0)
                  END,
         'door3', CASE 
-                     WHEN sb.group_id IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id, 3, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
+                     WHEN COALESCE(sb.is_suspended, FALSE) THEN 0
+                     WHEN sb.group_id_d3 IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id_d3, 3, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
                      WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 3, COALESCE(sb.controller_id, ar.controller_id)), 0) >= 2 
                           THEN uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 3, COALESCE(sb.controller_id, ar.controller_id))
-                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 3, COALESCE(sb.controller_id, ar.controller_id)), 0)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id_d3, 3, COALESCE(sb.controller_id, ar.controller_id)), 0)
                  END,
         'door4', CASE 
-                     WHEN sb.group_id IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id, 4, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
+                     WHEN COALESCE(sb.is_suspended, FALSE) THEN 0
+                     WHEN sb.group_id_d4 IS NOT NULL AND uhppoted.f_get_static_timeprofileid(sb.group_id_d4, 4, COALESCE(sb.controller_id, ar.controller_id)) = 1 THEN 1
                      WHEN ar.reservation_date IS NOT NULL AND COALESCE(uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 4, COALESCE(sb.controller_id, ar.controller_id)), 0) >= 2 
                           THEN uhppoted.f_get_event_timeprofileid(COALESCE(sb.property_id, ar.property_id), ar.reservation_date, ar.from_time, 4, COALESCE(sb.controller_id, ar.controller_id))
-                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id, 4, COALESCE(sb.controller_id, ar.controller_id)), 0)
+                     ELSE COALESCE(uhppoted.f_get_static_timeprofileid(sb.group_id_d4, 4, COALESCE(sb.controller_id, ar.controller_id)), 0)
                  END
     ) AS doors,
     0 AS pin,

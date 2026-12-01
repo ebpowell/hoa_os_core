@@ -48,7 +48,7 @@ EXECUTE FUNCTION uhppoted.f_trg_keyfobs_update();
 
 
 -- -----------------------------------------------------------------------------
--- 2. Trigger Function & Trigger for key_fobs.group_permissions (Static Time Profiles)
+-- 2. Trigger Function & Trigger for key_fobs.group_permissions (Static Time Profiles & Cards)
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION uhppoted.f_trg_group_permissions_update()
 RETURNS TRIGGER AS $$
@@ -62,6 +62,24 @@ BEGIN
     SELECT
         CURRENT_DATE,
         'static_time_profile',
+        FALSE,
+        c.serial_number as controller_serial_no
+    FROM (
+        SELECT DISTINCT serial_number
+        FROM door_controller.controller
+        WHERE serial_number IS NOT NULL
+    ) c;
+
+    -- Also re-sync cards since static time profile IDs or door permissions may have changed
+    INSERT INTO uhppoted.uhppoted_updates (
+        record_date,
+        table_change,
+        synched,
+        controller_serial_no
+    )
+    SELECT
+        CURRENT_DATE,
+        'card',
         FALSE,
         c.serial_number as controller_serial_no
     FROM (
