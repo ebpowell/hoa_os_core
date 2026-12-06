@@ -1316,7 +1316,8 @@ class FobDatabaseManager:
 
     def update_reservation_status(self, reservation_id, field, value, username='system'):
         """
-        Update a status boolean field (payment_made, deposit_on_file, or agreement_received) for a clubhouse reservation.
+        Update a status boolean field (payment_made, deposit_on_file, or agreement_received) for a clubhouse reservation,
+        and propagate the status to any linked previous-day Early Setup reservation for the same property.
         """
         if field not in ['payment_made', 'deposit_on_file', 'agreement_received']:
             raise ValueError(f"Invalid field: {field}")
@@ -1331,20 +1332,41 @@ class FobDatabaseManager:
         with self._get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("""
-                    SELECT r.reservation_date, p.address 
+                    SELECT r.reservation_date, p.address, r.property_id, COALESCE(r.early_setup, FALSE)
                     FROM key_fobs.clubhouse_reservations r
                     JOIN key_fobs.properties p ON r.property_id = p.property_id
                     WHERE r.reservation_id = %s;
                 """, (reservation_id,))
                 row = cur.fetchone()
+                prop_id = None
+                res_date = None
+                is_early_setup = False
                 if row:
-                    res_date, address = row
+                    res_date, address = row[0], row[1]
+                    if len(row) >= 4:
+                        prop_id, is_early_setup = row[2], bool(row[3])
                     details = f"Updated clubhouse reservation for '{address}' on {res_date}: set {field} = {value}"
                 else:
                     details = f"Updated reservation {reservation_id}: set {field} = {value}"
                 
                 cur.execute(query, (value, reservation_id))
                 rowcount = cur.rowcount
+
+                # Propagate status update to companion previous-day Early Setup reservation (and sibling blocks)
+                if rowcount > 0 and prop_id is not None and res_date is not None and is_early_setup:
+                    prev_date = res_date - datetime.timedelta(days=1)
+                    cur.execute(
+                        f"""
+                        UPDATE key_fobs.clubhouse_reservations
+                        SET {field} = %s
+                        WHERE property_id = %s
+                          AND reservation_date = %s
+                          AND early_setup = TRUE
+                          AND reservation_id <> %s;
+                        """,
+                        (value, prop_id, prev_date, reservation_id)
+                    )
+
                 if rowcount > 0:
                     self.log_audit_action(cur, username, "Update Clubhouse Reservation", details)
             conn.commit()

@@ -539,12 +539,12 @@ SELECT
                  END
     ) AS doors,
     0 AS pin,
-    -- Extract individual door booleans from f_get_firstcard_perms jsonb output
+    -- Extract individual door booleans from f_get_firstcard_perms jsonb output (default TRUE for active reservation doors so FirstCard windows don't deadlock with reason=10)
     JSONB_BUILD_OBJECT(
-        '1', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d1, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_1')::BOOLEAN, FALSE),
-        '2', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d2, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_2')::BOOLEAN, FALSE),
-        '3', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d3, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_3')::BOOLEAN, FALSE),
-        '4', COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d4, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_4')::BOOLEAN, FALSE)
+        '1', CASE WHEN ar.event_type_d1 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d1, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_1')::BOOLEAN, TRUE) ELSE FALSE END,
+        '2', CASE WHEN ar.event_type_d2 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d2, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_2')::BOOLEAN, TRUE) ELSE FALSE END,
+        '3', CASE WHEN ar.event_type_d3 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d3, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_3')::BOOLEAN, TRUE) ELSE FALSE END,
+        '4', CASE WHEN ar.event_type_d4 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d4, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_4')::BOOLEAN, TRUE) ELSE FALSE END
     ) AS firstcard,
     COALESCE(sb.controller_id, ar.controller_id) AS controller_id
 FROM static_base sb
