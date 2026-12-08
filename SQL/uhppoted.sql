@@ -399,6 +399,10 @@ static_base AS (
         MAX(CASE WHEN d.door_no = 2 AND gp.allow = TRUE AND g.group_id IS NOT NULL THEN pgp.group_id END) AS group_id_d2,
         MAX(CASE WHEN d.door_no = 3 AND gp.allow = TRUE AND g.group_id IS NOT NULL THEN pgp.group_id END) AS group_id_d3,
         MAX(CASE WHEN d.door_no = 4 AND gp.allow = TRUE AND g.group_id IS NOT NULL THEN pgp.group_id END) AS group_id_d4,
+        BOOL_OR(d.door_no = 1 AND gp.allow = TRUE AND g.first_card_name IS NOT NULL AND d.first_swipe_times IS NOT NULL) AS static_firstcard_d1,
+        BOOL_OR(d.door_no = 2 AND gp.allow = TRUE AND g.first_card_name IS NOT NULL AND d.first_swipe_times IS NOT NULL) AS static_firstcard_d2,
+        BOOL_OR(d.door_no = 3 AND gp.allow = TRUE AND g.first_card_name IS NOT NULL AND d.first_swipe_times IS NOT NULL) AS static_firstcard_d3,
+        BOOL_OR(d.door_no = 4 AND gp.allow = TRUE AND g.first_card_name IS NOT NULL AND d.first_swipe_times IS NOT NULL) AS static_firstcard_d4,
         COALESCE(
             MIN(
                 CASE 
@@ -539,12 +543,32 @@ SELECT
                  END
     ) AS doors,
     0 AS pin,
-    -- Extract individual door booleans from f_get_firstcard_perms jsonb output (default TRUE for active reservation doors so FirstCard windows don't deadlock with reason=10)
+    -- Extract individual door booleans from f_get_firstcard_perms jsonb output (default TRUE for active reservation doors & FirstCard-privileged static groups so FirstCard windows don't deadlock with reason=10)
     JSONB_BUILD_OBJECT(
-        '1', CASE WHEN ar.event_type_d1 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d1, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_1')::BOOLEAN, TRUE) ELSE FALSE END,
-        '2', CASE WHEN ar.event_type_d2 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d2, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_2')::BOOLEAN, TRUE) ELSE FALSE END,
-        '3', CASE WHEN ar.event_type_d3 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d3, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_3')::BOOLEAN, TRUE) ELSE FALSE END,
-        '4', CASE WHEN ar.event_type_d4 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d4, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_4')::BOOLEAN, TRUE) ELSE FALSE END
+        '1', CASE
+                 WHEN COALESCE(sb.is_suspended, FALSE) THEN FALSE
+                 WHEN ar.event_type_d1 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d1, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_1')::BOOLEAN, TRUE)
+                 WHEN COALESCE(sb.static_firstcard_d1, FALSE) THEN TRUE
+                 ELSE FALSE
+             END,
+        '2', CASE
+                 WHEN COALESCE(sb.is_suspended, FALSE) THEN FALSE
+                 WHEN ar.event_type_d2 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d2, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_2')::BOOLEAN, TRUE)
+                 WHEN COALESCE(sb.static_firstcard_d2, FALSE) THEN TRUE
+                 ELSE FALSE
+             END,
+        '3', CASE
+                 WHEN COALESCE(sb.is_suspended, FALSE) THEN FALSE
+                 WHEN ar.event_type_d3 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d3, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_3')::BOOLEAN, TRUE)
+                 WHEN COALESCE(sb.static_firstcard_d3, FALSE) THEN TRUE
+                 ELSE FALSE
+             END,
+        '4', CASE
+                 WHEN COALESCE(sb.is_suspended, FALSE) THEN FALSE
+                 WHEN ar.event_type_d4 IS NOT NULL THEN COALESCE((uhppoted.f_get_firstcard_perms(ar.event_type_d4, COALESCE(sb.controller_id, ar.controller_id)) ->> 'door_4')::BOOLEAN, TRUE)
+                 WHEN COALESCE(sb.static_firstcard_d4, FALSE) THEN TRUE
+                 ELSE FALSE
+             END
     ) AS firstcard,
     COALESCE(sb.controller_id, ar.controller_id) AS controller_id
 FROM static_base sb
@@ -621,7 +645,33 @@ WITH active_events AS
 	CROSS JOIN ( SELECT NOW() AT TIME ZONE 'America/New_York' AS now_ny ) r 
 	WHERE chr.reservation_date = r.now_ny::DATE AND chr.payment_made = TRUE 
 	AND chr.deposit_on_file = TRUE AND chr.agreement_received = TRUE 
-) 
+),
+disabled_defaults AS
+(
+	SELECT DISTINCT d.controller_serial_no AS controller_id,
+		d.door_no AS door_id,
+		TIME '00:00:00' AS start_time,
+		TIME '00:00:00' AS end_time,
+		3 AS active_mode,
+		3 AS inactive_mode,
+		jsonb_build_object(
+			'monday', FALSE,
+			'tuesday', FALSE,
+			'wednesday', FALSE,
+			'thursday', FALSE,
+			'friday', FALSE,
+			'saturday', FALSE,
+			'sunday', FALSE
+		) AS weekdays
+	FROM door_controller.door d
+	WHERE d.first_swipe_times IS NOT NULL
+	  AND d.controller_serial_no IS NOT NULL
+	  AND NOT EXISTS (
+		  SELECT 1 FROM active_events ae
+		  WHERE ae.controller_id = d.controller_serial_no
+		    AND ae.door_id = d.door_no
+	  )
+)
 SELECT controller_id, 
 	door_id, 
 	TO_CHAR(start_time, 'HH24:MI') AS start_time, 
@@ -629,7 +679,11 @@ SELECT controller_id,
 	active_mode, 
 	inactive_mode, 
 	weekdays 
-FROM active_events;
+FROM (
+	SELECT * FROM active_events
+	UNION ALL
+	SELECT * FROM disabled_defaults
+) combined;
 
 
 /*
