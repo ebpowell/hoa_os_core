@@ -1603,6 +1603,12 @@ def main(args=None):
     ssl_context = get_ssl_context(ssl_cfg)
     configure_app_security(app, ssl_enabled=(ssl_context is not None))
 
+    try:
+        from HOA_OS_Application.lib.db_migrations import run_startup_migrations
+        run_startup_migrations()
+    except Exception as mig_err:
+        log_info(f"Warning: Startup database migration check failed: {mig_err}")
+
     log_info("Starting HOA_OS Web Interface...")
     if ssl_context:
         log_info(f"SSL/TLS Security ENABLED on https://{parsed_args.host}:{parsed_args.port}")
