@@ -107,20 +107,22 @@ Clubhouse reservations and temporary access windows are central to the operation
   - `disabled`: Disables Google Calendar sync for local or offline testing.
 - **Calendar Embedding**: Provides interactive full-calendar views and responsive embedded widgets in the resident portal ([HOA_OS_Application/web_app/templates/calendar.html](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/web_app/templates/calendar.html)).
 
-### 2. Dynamic Access Windows & Event Time Profiles
+### 2. Dynamic Access Windows, Event Time Profiles & FirstCard
 - **Reservation Lifecycle**:
-  1. A resident books a clubhouse reservation through the web portal.
+  1. A resident books a clubhouse reservation (1–3 time blocks, with optional previous-day **Early Set-up** for Block 3 `18:00–23:00`) through the web portal.
   2. Stripe captures the rental fee and authorizes or holds the security deposit.
   3. Rental contracts, rules agreements, and liability waivers are processed and verified.
-  4. The reservation is inserted into `key_fobs.clubhouse_reservations`.
+  4. Status updates (`payment_made`, `deposit_on_file`, `agreement_received`) automatically propagate to any companion previous-day Early Set-up reservation row via [db_manager.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/lib/db_manager.py).
 - **Database Trigger Queuing**:
-  - The trigger `trg_uhppoted_updates_clubhouse_reservations` in [SQL/uhppoted_updates_triggers.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/SQL/uhppoted_updates_triggers.sql) automatically executes upon `INSERT`, `UPDATE`, or `DELETE`.
-  - Queues two sync actions into `uhppoted.uhppoted_updates`:
-    - `event_time_profile`: Configures temporary controller time profiles (slots 2–16) bounded by the reservation start and end times.
-    - `door_firstcard`: Configures first-card unlock rules allowing resident badges to unlock the facility during the reservation.
-- **Runtime Calculations**:
-  - [init/02_f_get_runtimes.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/init/02_f_get_runtimes.sql) and [init/08_f_get_group_for_runtime.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/init/08_f_get_group_for_runtime.sql) compute execution times and group access blocks.
-  - When the event concludes, the watcher deactivates or clears the event profile on the controller hardware, revoking temporal access without requiring manual intervention.
+  - Statement-level triggers in [init/11_uhppoted_updates_triggers.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/init/11_uhppoted_updates_triggers.sql) (and [SQL/uhppoted_updates_triggers.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/SQL/uhppoted_updates_triggers.sql)) fire on `INSERT`, `UPDATE`, or `DELETE`:
+    - `trg_keyfobs_uhppoted_updates` & `trg_property_group_permissions_uhppoted_updates` → queue `card`.
+    - `trg_group_permissions_uhppoted_updates` → queues `static_time_profile` and `card`.
+    - `trg_clubhouse_reservations_uhppoted_updates` → queues `event_time_profile`, `door_firstcard`, and `card`.
+- **Native UHPPOTE Views (`init/10_uhppoted.sql`)**:
+  - **Static Time Profiles (`uhppoted.v_static_timeprofile`)**: Generates deterministic, allow-only time profiles (`profile_id` `2..99`) per controller from `key_fobs.group_permissions` (`WHERE allow = TRUE`).
+  - **Event Time Profiles (`uhppoted.v_event_timeprofile`)**: Generates same-day reservation profiles (`profile_id` `101+`) in `America/New_York`, consolidating up to 3 booked blocks per `(property_id, door_id, reservation_date)` into UHPPOTE's `segment_1`, `segment_2`, and `segment_3`.
+  - **Consolidated Card Permissions (`uhppoted.v_card_consolidated`)**: Resolves permissions **per door** across all groups assigned to a property (enforcing `0` across all doors for `Suspended` properties), merges active reservations, and grants `firstcard = True` on FirstCard-capable doors (`WW Clubhouse`) to active reservations and FirstCard-privileged static groups (**Board**, **Clubhouse / Pool Lead**, **Social Committee**).
+  - **Door FirstCard Schedules (`uhppoted.v_door_firstcard`)**: Configures the door's FirstCard window spanning `MIN(from_time)` to `MAX(to_time)` on reservation days, and emits a disabled schedule (`00:00–00:00`, all weekdays `False`) on days with no active reservation so stale FirstCard windows are cleared from controller EEPROM.
 
 ---
 
@@ -130,11 +132,12 @@ Clubhouse reservations and temporary access windows are central to the operation
 Deployed onsite via [docker-compose.edge.yaml](file:///home/ebpowell/GIT_REPO/HOA_OS/docker-compose.edge.yaml) in the `hoa-os-edge` service. Combines three services into a single supervised process:
 
 - **Hourly Access Watcher ([HOA_OS_Application/watcher.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/watcher.py))**:
-  - Dynamically discovers active controllers from `door_controller.door`.
-  - Re-evaluates PostgreSQL connections with resilient reconnection logic.
-  - Polls `uhppoted.v_synch_changes` for pending changes (`card`, `static_time_profile`, `event_time_profile`, `first_card`).
-  - Serializes payloads via `uhppoted.v_view_to_json_filtered()` and pushes changes to physical controllers.
-  - Calls `refresh_tasklist` on the hardware so updates take effect immediately.
+  - Dynamically discovers active controllers from `door_controller.controller`.
+  - Synchronizes controller hardware RTC clocks to `America/New_York` on startup, daily rollover, and DST transitions.
+  - Re-evaluates PostgreSQL connections with resilient reconnection logic (`autocommit = True`).
+  - Polls `uhppoted.uhppoted_updates` (Tier 1) in strict dependency order (`static_time_profile` → `event_time_profile` → `door_firstcard` → `card`) and runs daily Tier 2 event rollovers.
+  - Serializes payloads via `uhppoted.v_view_to_json_filtered()`, pushes updates to physical controllers, and performs read-back state verification with retry/backoff in [DoorControllerAdapter.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/lib/DoorControllerAdapter.py).
+  - Calls `refresh_tasklist` on the hardware so FirstCard updates take effect immediately.
   - Poll interval is configurable via `WATCHER_POLL_INTERVAL` (defaults to 3600s / 1 hour).
 - **Real-Time Swipe Listener ([HOA_OS_Application/realtime_swipe_listener.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/realtime_swipe_listener.py))**:
   - Binds to UDP port `60001` to capture broadcast event notifications dispatched by UHPPOTE boards.
@@ -153,14 +156,15 @@ Deployed onsite via [docker-compose.edge.yaml](file:///home/ebpowell/GIT_REPO/HO
 - Compiled for multi-arch compatibility (`linux/amd64` and `linux/arm64` for Raspberry Pi).
 - Runs on port `8080` to provide standard REST endpoints for hardware inspection and controller configuration.
 
-### 3. Controller Hardware Inspection Utilities
+### 3. Controller Hardware Inspection & Conformance Utilities
 - **[HOA_OS_Application/query_controller_cards.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/query_controller_cards.py)**:
-  - Query total card count on a controller.
-  - Lookup specific card number access permissions and date ranges.
-  - Dump all active cards stored in controller non-volatile memory.
+  - Query total card count on a controller, inspect a specific card's validity range, door profile IDs, and FirstCard flags, or dump all cards stored in non-volatile memory.
 - **[HOA_OS_Application/query_time_profiles.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/query_time_profiles.py)**:
-  - Query specific time profile slot configuration (slots 1–16).
-  - Scan and display all active, programmed time profile slots on a controller.
+  - Query a specific time profile slot (`2..254`) or scan and display all configured static (`2..99`) and event (`101+`) time profiles on a controller.
+- **[HOA_OS_Application/sync_controller_time.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/sync_controller_time.py)**:
+  - Inspect and synchronize controller hardware RTC clocks to `America/New_York`.
+- **[HOA_OS_Application/verify_conformance.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/verify_conformance.py)**:
+  - End-to-end physical conformance and deployment verification CLI validating triggers, views, hardware card/profile state, and audit logs.
 
 ### 4. Fob Maintenance & Deprecation Notice
 - **`trim_fobs.py` Deprecation**:
@@ -235,6 +239,8 @@ ssl:
 | `APP_CONFIG_FILE` | Explicit path or filename to YAML config file | `edge.yaml` or `webapp.yaml` |
 | `HOA_OS_MODE` | Selects config profile: `edge` loads `edge.yaml`; others load `webapp.yaml` | `edge` or `cloud` |
 | `DATABASE_URL` | PostgreSQL URL override for the web application | `postgresql://user:pass@host:5432/db` |
+| `AUTO_APPLY_MIGRATIONS` | Run checksum-tracked `init/*.sql` migrations automatically on `hoa_os_web` startup | `true` |
+| `CONTROLLER_TIMEZONE` | Timezone used for UHPPOTE controller RTC synchronization and swipe timestamps | `America/New_York` |
 | `POSTGRES_USER` | PostgreSQL username | `wentworth_user` |
 | `POSTGRES_PASSWORD` | PostgreSQL password | `ww_s3cret` |
 | `POSTGRES_DB` | PostgreSQL database name | `wntworth_db` |
@@ -276,13 +282,24 @@ The PostgreSQL database enforces the operational rules, auditing, and hardware s
 | `init/07_v_export_runtimes.sql` | Deprecated view for legacy export compatibility. |
 | `init/08_f_get_group_for_runtime.sql` | Group mapping and runtime permission lookup functions. |
 | `init/09_create_reservation_tables.sql` | Clubhouse reservations, deposit ledgers, and rental fee tables. |
+| `init/10_uhppoted.sql` | Idempotent UHPPOTE schema, `uhppoted.uhppoted_updates`, `v_static_timeprofile`, `v_event_timeprofile`, `v_card_consolidated`, `v_door_firstcard`, and helper functions. |
+| `init/11_uhppoted_updates_triggers.sql` | Idempotent statement-level triggers queueing `card`, `static_time_profile`, `event_time_profile`, and `door_firstcard` updates plus metadata timestamp triggers. |
+
+### Automatic Schema Migrations (`HOA_OS_Application/lib/db_migrations.py`)
+
+Because PostgreSQL only executes `/docker-entrypoint-initdb.d/*.sql` when initializing a brand-new `postgres_data` volume, `hoa-os-web` runs an automatic, checksum-tracked migration check on startup via [db_migrations.py](file:///home/ebpowell/GIT_REPO/HOA_OS/HOA_OS_Application/lib/db_migrations.py):
+
+- **Baked into the image**: [Dockerfile.hoa-os-app](file:///home/ebpowell/GIT_REPO/HOA_OS/Dockerfile.hoa-os-app) copies `init/` into `/app/init` (and `docker-compose.cloud.yaml` does not bind-mount a host `./init` folder over it).
+- **SHA-256 tracking**: Incremental scripts (`02_*.sql` through `11_*.sql`, skipping bootstrap `01_init_db.sql`) are tracked in `public.schema_migrations`. Any new or modified SQL file is applied automatically on container boot under a PostgreSQL advisory lock (`pg_advisory_lock`).
+- **Automatic hardware re-sync**: Whenever `10_uhppoted.sql` is applied or updated, the migration runner automatically queues `static_time_profile`, `event_time_profile`, `door_firstcard`, and `card` updates in `uhppoted.uhppoted_updates` so `hoa-os-edge` pushes the updated schedules to all controllers.
+- **Zero-touch Watchtower upgrades**: When Watchtower (`nickfedor/watchtower:latest`) pulls a new `ghcr.io/ebpowell/hoa_os/hoa-os-app:latest` image and restarts `hoa-os-web`, schema updates apply automatically with no manual `psql` steps. Set `AUTO_APPLY_MIGRATIONS=false` to disable.
 
 ### UHPPOTE Schema & Triggers (`SQL/`)
 
 | File | Purpose |
 | :--- | :--- |
-| [SQL/uhppoted.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/SQL/uhppoted.sql) | Core UHPPOTE integration schema: `uhppoted.uhppoted_updates`, `v_card_consolidated`, `v_static_timeprofile`, `v_event_timeprofile`, `v_door_firstcard`, and payload serializer `v_view_to_json_filtered()`. |
-| [SQL/uhppoted_updates_triggers.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/SQL/uhppoted_updates_triggers.sql) | Statement-level triggers queuing sync changes on `key_fobs.keyfobs` (`card`), `key_fobs.group_permissions` (`static_time_profile`), and `key_fobs.clubhouse_reservations` (`event_time_profile`, `door_firstcard`). |
+| [SQL/uhppoted.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/SQL/uhppoted.sql) | Standalone reference copy of the UHPPOTE integration schema, views, and helper functions (kept in sync with `init/10_uhppoted.sql`). |
+| [SQL/uhppoted_updates_triggers.sql](file:///home/ebpowell/GIT_REPO/HOA_OS/SQL/uhppoted_updates_triggers.sql) | Standalone reference copy of the `uhppoted.uhppoted_updates` triggers (kept in sync with `init/11_uhppoted_updates_triggers.sql`). |
 | `SQL/archive/` | Archived and deprecated legacy SQL files. |
 
 ---
@@ -316,10 +333,19 @@ python3 -m HOA_OS_Application.query_controller_cards <controller_serial_no> --du
 python3 -m HOA_OS_Application.query_time_profiles <controller_serial_no>
 python3 -m HOA_OS_Application.query_time_profiles <controller_serial_no> --profile 2
 
+# Synchronize controller hardware RTC clock to America/New_York
+python3 -m HOA_OS_Application.sync_controller_time --all
+
+# Run physical conformance and deployment verification checks
+python3 -m HOA_OS_Application.verify_conformance
+
 # Push reservations from PostgreSQL to Google Calendar
 python3 -m GCal_Integration.gcalendar_event
 
-# Deploy database triggers and schema updates
+# Run incremental checksum-tracked SQL migrations manually
+python3 -c "from HOA_OS_Application.lib.db_migrations import apply_migrations; apply_migrations()"
+
+# Deploy all init SQL scripts (legacy full-apply CLI)
 deploy_triggers
 ```
 
@@ -330,12 +356,13 @@ deploy_triggers
 ### 1. Hybrid Cloud & Edge Deployment
 
 #### Cloud Deployment (`docker-compose.cloud.yaml`)
-Start the central web application and database:
+Start the central web application, database, and Watchtower updater:
 ```bash
 docker compose -f docker-compose.cloud.yaml up -d --build
 ```
-- Spawns `hoa-os-web` on port `5000` and `postgres` on port `5432`.
+- Spawns `hoa-os-web` on port `5000`, `hoa-os-postgres` on port `5432`, and `hoa-os-watchtower` (`nickfedor/watchtower:latest`).
 - PostgreSQL binds to the private VPN IP defined by `POSTGRES_BIND_ADDRESS`.
+- `hoa-os-web` automatically applies any pending/modified `init/*.sql` migrations on startup (`AUTO_APPLY_MIGRATIONS=true`) using the scripts baked into the container image.
 - Configure `EDGE_UNLOCK_URL` to point across the VPN to `http://<edge-vpn-ip>:5001`.
 
 #### Edge Deployment (`docker-compose.edge.yaml`)
