@@ -144,21 +144,60 @@ FROM base_result
 ORDER BY controller_serial_no, profile_id;
 
 -- Event Time Profiles (HOA / Clubhouse rentals for today in America/New_York)
+-- Consolidates up to 3 booked blocks per (property_id, door_id, reservation_date) into segment_1..segment_3
 CREATE OR REPLACE VIEW uhppoted.v_event_timeprofile AS
-WITH events AS (
+WITH distinct_blocks AS (
     SELECT
-        reservation_id,
+        MIN(kk.reservation_id) AS reservation_id,
+        kk.door_id,
+        kk.reservation_date,
+        kk.from_time AS start_time,
+        kk.to_time AS end_time,
+        kk.property_id
+    FROM key_fobs.clubhouse_reservations kk
+    WHERE kk.reservation_date = (NOW() AT TIME ZONE 'America/New_York')::DATE
+      AND kk.payment_made = true
+      AND kk.deposit_on_file = true
+      AND kk.agreement_received = true
+    GROUP BY kk.property_id, kk.door_id, kk.reservation_date, kk.from_time, kk.to_time
+),
+ranked_events AS (
+    SELECT
+        db.reservation_id,
+        db.door_id,
+        db.reservation_date,
+        db.start_time,
+        db.end_time,
+        db.property_id,
+        ROW_NUMBER() OVER (
+            PARTITION BY db.property_id, db.door_id, db.reservation_date
+            ORDER BY db.start_time ASC, db.end_time ASC, db.reservation_id ASC
+        ) AS seg_no
+    FROM distinct_blocks db
+),
+events AS (
+    SELECT
+        MIN(reservation_id) AS reservation_id,
         door_id,
         uhppoted.f_get_weekdays_json(reservation_date) AS weekdays,
         reservation_date,
-        from_time AS start_time,
-        to_time AS end_time,
-        kk.property_id
-    FROM key_fobs.clubhouse_reservations kk
-    WHERE reservation_date = (NOW() AT TIME ZONE 'America/New_York')::DATE
-      AND payment_made = true
-      AND deposit_on_file = true
-      AND agreement_received = true
+        MIN(start_time) AS start_time,
+        MAX(end_time) AS end_time,
+        property_id,
+        COALESCE(
+            MAX(jsonb_build_object('start', start_time, 'end', end_time)::text) FILTER (WHERE seg_no = 1),
+            '{"start":"00:00","end":"00:00"}'
+        )::jsonb AS segment_1,
+        COALESCE(
+            MAX(jsonb_build_object('start', start_time, 'end', end_time)::text) FILTER (WHERE seg_no = 2),
+            '{"start":"00:00","end":"00:00"}'
+        )::jsonb AS segment_2,
+        COALESCE(
+            MAX(jsonb_build_object('start', start_time, 'end', end_time)::text) FILTER (WHERE seg_no = 3),
+            '{"start":"00:00","end":"00:00"}'
+        )::jsonb AS segment_3
+    FROM ranked_events
+    GROUP BY property_id, door_id, reservation_date
 )
 SELECT DISTINCT
     row_number() OVER (
@@ -168,13 +207,13 @@ SELECT DISTINCT
     tp.reservation_date AS start_date,
     tp.reservation_date AS end_date,
     tp.weekdays,
-    jsonb_build_object('start', tp.start_time, 'end', tp.end_time) AS segment_1,
-    jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_2,
-    jsonb_build_object('start', '00:00', 'end', '00:00') AS segment_3,
+    tp.segment_1,
+    tp.segment_2,
+    tp.segment_3,
     0 AS linked_profile_id,
     dc.ip_address,
     dc.serial_number AS controller_id,
-    property_id,
+    tp.property_id,
     tp.door_id,
     tp.start_time
 FROM events tp
@@ -397,7 +436,7 @@ active_reservations AS (
         chr.property_id,
         d.controller_serial_no AS controller_id,
         chr.reservation_date,
-        chr.from_time,
+        MIN(chr.from_time) AS from_time,
         MAX(CASE WHEN d.door_no = 1 THEN chr.event_type END) AS event_type_d1,
         MAX(CASE WHEN d.door_no = 2 THEN chr.event_type END) AS event_type_d2,
         MAX(CASE WHEN d.door_no = 3 THEN chr.event_type END) AS event_type_d3,
@@ -412,7 +451,7 @@ active_reservations AS (
       AND chr.payment_made = TRUE
       AND chr.deposit_on_file = TRUE
       AND chr.agreement_received = TRUE
-    GROUP BY kf.fob_id, chr.property_id, d.controller_serial_no, chr.reservation_date, chr.from_time
+    GROUP BY kf.fob_id, chr.property_id, d.controller_serial_no, chr.reservation_date
 )
 SELECT
     COALESCE(sb.fob_id, ar.fob_id) AS card_number,
@@ -491,11 +530,11 @@ FULL OUTER JOIN active_reservations ar
 -- Door-level FirstCard schedule view (clears stale schedules on days with no active reservation)
 CREATE OR REPLACE VIEW uhppoted.v_door_firstcard AS
 WITH active_events AS (
-    SELECT DISTINCT
+    SELECT
         d.controller_serial_no AS controller_id,
         d.door_no AS door_id,
-        chr.from_time AS start_time,
-        chr.to_time AS end_time,
+        MIN(chr.from_time) AS start_time,
+        MAX(chr.to_time) AS end_time,
         1 AS active_mode,
         3 AS inactive_mode,
         uhppoted.f_get_weekdays_json(chr.reservation_date) AS weekdays
@@ -507,6 +546,7 @@ WITH active_events AS (
       AND chr.payment_made = TRUE
       AND chr.deposit_on_file = TRUE
       AND chr.agreement_received = TRUE
+    GROUP BY d.controller_serial_no, d.door_no, chr.reservation_date
 ),
 disabled_defaults AS (
     SELECT DISTINCT

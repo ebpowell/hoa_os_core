@@ -289,21 +289,61 @@ from base_result
 
 drop view uhppoted.v_event_timeprofile;
 create or replace view uhppoted.v_event_timeprofile as
-with events as 
+with distinct_blocks as
+(
+	select
+		min(kk.reservation_id) as reservation_id,
+		kk.door_id,
+		kk.reservation_date,
+		kk.from_time as start_time,
+		kk.to_time as end_time,
+		kk.property_id
+	from key_fobs.clubhouse_reservations kk
+	where kk.reservation_date = (NOW() AT TIME ZONE 'America/New_York')::DATE
+	  and kk.payment_made = true 
+	  and kk.deposit_on_file = true 
+	  and kk.agreement_received = true
+	group by kk.property_id, kk.door_id, kk.reservation_date, kk.from_time, kk.to_time
+),
+ranked_events as
 (
 	select 
-		reservation_id,
+		db.reservation_id,
+		db.door_id,
+		db.reservation_date,
+		db.start_time,
+		db.end_time,
+		db.property_id,
+		row_number() over (
+			partition by db.property_id, db.door_id, db.reservation_date
+			order by db.start_time asc, db.end_time asc, db.reservation_id asc
+		) as seg_no
+	from distinct_blocks db
+),
+events as
+(
+	select
+		min(reservation_id) as reservation_id,
 		door_id,
 		uhppoted.f_get_weekdays_json(reservation_date) as weekdays,
 		reservation_date,
-		from_time as start_time,
-		to_time as end_time,
-		kk.property_id
-	from key_fobs.clubhouse_reservations kk
-	where reservation_date = (NOW() AT TIME ZONE 'America/New_York')::DATE
-	  and payment_made = true 
-	  and deposit_on_file = true 
-	  and agreement_received = true
+		min(start_time) as start_time,
+		max(end_time) as end_time,
+		property_id,
+		coalesce(
+			max(jsonb_build_object('start', start_time, 'end', end_time)::text) filter (where seg_no = 1),
+			'{"start":"00:00","end":"00:00"}'
+		)::jsonb as segment_1,
+		coalesce(
+			max(jsonb_build_object('start', start_time, 'end', end_time)::text) filter (where seg_no = 2),
+			'{"start":"00:00","end":"00:00"}'
+		)::jsonb as segment_2,
+		coalesce(
+			max(jsonb_build_object('start', start_time, 'end', end_time)::text) filter (where seg_no = 3),
+			'{"start":"00:00","end":"00:00"}'
+		)::jsonb as segment_3
+	from ranked_events
+	group by property_id, door_id, reservation_date
 )
 select 
 	distinct
@@ -314,13 +354,13 @@ select
 	tp.reservation_date as start_date, 
 	tp.reservation_date as end_date, 
 	tp.weekdays,
-	jsonb_build_object('start', tp.start_time, 'end', tp.end_time) as segment_1,
-    jsonb_build_object('start', '00:00', 'end', '00:00') as segment_2,
-    jsonb_build_object('start', '00:00', 'end', '00:00') as segment_3,
+	tp.segment_1,
+    tp.segment_2,
+    tp.segment_3,
     0 as linked_profile_id,
 	dc.ip_address,
 	dc.serial_number as controller_id,
-	property_id, 
+	tp.property_id, 
 	tp.door_id,
 	tp.start_time
 from events tp
@@ -485,7 +525,7 @@ active_reservations AS (
         chr.property_id,
         d.controller_serial_no AS controller_id,
         chr.reservation_date,
-        chr.from_time,
+        MIN(chr.from_time) AS from_time,
         MAX(CASE WHEN d.door_no = 1 THEN chr.event_type END) AS event_type_d1,
         MAX(CASE WHEN d.door_no = 2 THEN chr.event_type END) AS event_type_d2,
         MAX(CASE WHEN d.door_no = 3 THEN chr.event_type END) AS event_type_d3,
@@ -500,7 +540,7 @@ active_reservations AS (
       AND chr.payment_made = TRUE 
       AND chr.deposit_on_file = TRUE 
       AND chr.agreement_received = TRUE
-    GROUP BY kf.fob_id, chr.property_id, d.controller_serial_no, chr.reservation_date, chr.from_time
+    GROUP BY kf.fob_id, chr.property_id, d.controller_serial_no, chr.reservation_date
 )
 SELECT 
     COALESCE(sb.fob_id, ar.fob_id) AS card_number,
@@ -633,10 +673,10 @@ drop view if exists uhppoted.v_door_firstcard cascade;
 CREATE OR REPLACE VIEW uhppoted.v_door_firstcard AS 
 WITH active_events AS 
 ( 
-	SELECT DISTINCT d.controller_serial_no AS controller_id, 
+	SELECT d.controller_serial_no AS controller_id, 
 		d.door_no AS door_id, 
-		chr.from_time AS start_time, 
-		chr.to_time AS end_time, 
+		MIN(chr.from_time) AS start_time, 
+		MAX(chr.to_time) AS end_time, 
 		1 AS active_mode, -- 1: NORMALLY_OPEN (holds door open after first valid swipe) 
 		3 AS inactive_mode, -- 3: CONTROLLED (reverts to standard access control after schedule ends) 
 		uhppoted.f_get_weekdays_json(chr.reservation_date) AS weekdays
@@ -645,6 +685,7 @@ WITH active_events AS
 	CROSS JOIN ( SELECT NOW() AT TIME ZONE 'America/New_York' AS now_ny ) r 
 	WHERE chr.reservation_date = r.now_ny::DATE AND chr.payment_made = TRUE 
 	AND chr.deposit_on_file = TRUE AND chr.agreement_received = TRUE 
+	GROUP BY d.controller_serial_no, d.door_no, chr.reservation_date
 ),
 disabled_defaults AS
 (
