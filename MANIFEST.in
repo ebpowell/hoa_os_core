@@ -1,0 +1,2 @@
+recursive-include HOA_OS_Application/web_app/templates *
+recursive-include HOA_OS_Application/web_app/static *

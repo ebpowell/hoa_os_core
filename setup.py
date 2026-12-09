@@ -21,7 +21,12 @@ setup(
         ]
     },
     package_data={
-        'HOA_OS_Application.web_app': ['templates/*.html'],
+        'HOA_OS_Application.web_app': [
+            'templates/*.html',
+            'static/*',
+            'static/*/*',
+            'static/**/*',
+        ],
     },
     include_package_data=True,
     python_requires='>=3.8',

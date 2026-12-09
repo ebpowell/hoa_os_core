@@ -23,6 +23,7 @@ COPY DocumentProcessing /app/DocumentProcessing
 COPY GCal_Integration /app/GCal_Integration
 COPY PaymentProcessing /app/PaymentProcessing
 COPY setup.py /app/setup.py
+COPY MANIFEST.in /app/MANIFEST.in
 
 # Install package using setuptools
 RUN pip install --no-cache-dir .
