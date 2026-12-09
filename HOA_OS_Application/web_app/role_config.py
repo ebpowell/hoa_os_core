@@ -41,7 +41,7 @@ ROLE_CONFIG: Dict[str, Dict[str, Any]] = {
     },
     PROP_MANAGER: {
         'defaultRoute': 'calendar_view',
-        'allowedDomains': ['clubhouse', 'access'],
+        'allowedDomains': ['clubhouse', 'access', 'admin'],
         'canScheduleHoaEvents': True,
         'showSystemTelemetry': True,
         'canAccessMetrics': False,

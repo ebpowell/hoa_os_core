@@ -250,7 +250,6 @@ def fobs():
 @app.route('/ownership')
 @login_required
 @domain_required('admin')
-@secretary_or_sysadmin_required
 def ownership():
     try:
         role = session.get('role')
@@ -336,7 +335,8 @@ def add_fob():
     return redirect(url_for('fobs'))
 
 @app.route('/property/update_owner', methods=['POST'])
-@secretary_or_sysadmin_required
+@login_required
+@domain_required('admin')
 def update_property_owner():
     property_id_str = request.form.get('property_id', '').strip()
     owner_name = request.form.get('owner_name', '').strip()
