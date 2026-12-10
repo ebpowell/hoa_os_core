@@ -429,11 +429,16 @@ suspended_props AS (
     WHERE g.group_id = 99
        OR LOWER(g.name) = 'suspended'
 ),
+controllers AS (
+    SELECT DISTINCT serial_number AS controller_id
+    FROM door_controller.controller
+    WHERE serial_number IS NOT NULL
+),
 static_base AS (
     SELECT 
         kf.fob_id,
         p.property_id,
-        d.controller_serial_no AS controller_id,
+        c.controller_id,
         BOOL_OR(sp.property_id IS NOT NULL) AS is_suspended,
         MAX(CASE WHEN d.door_no = 1 AND gp.allow = TRUE AND g.group_id IS NOT NULL THEN pgp.group_id END) AS group_id_d1,
         MAX(CASE WHEN d.door_no = 2 AND gp.allow = TRUE AND g.group_id IS NOT NULL THEN pgp.group_id END) AS group_id_d2,
@@ -457,7 +462,7 @@ static_base AS (
                         MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
                         (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
                 END
-            ) FILTER (WHERE gp.allow = TRUE),
+            ) FILTER (WHERE d.door_id IS NOT NULL AND gp.allow = TRUE),
             MIN(
                 CASE 
                     WHEN (gp.start_month < gp.end_month) OR 
@@ -471,7 +476,8 @@ static_base AS (
                         MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1) + 
                         (LEAST(gp.start_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT, gp.start_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
                 END
-            )
+            ) FILTER (WHERE d.door_id IS NOT NULL),
+            MAKE_DATE(DATE_PART('year', r.now_ny)::INT, 1, 1)::timestamp
         )::DATE AS static_start_date,
         COALESCE(
             MAX(
@@ -487,7 +493,7 @@ static_base AS (
                         MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1) + 
                         (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
                 END
-            ) FILTER (WHERE gp.allow = TRUE),
+            ) FILTER (WHERE d.door_id IS NOT NULL AND gp.allow = TRUE),
             MAX(
                 CASE 
                     WHEN (gp.start_month < gp.end_month) OR 
@@ -501,23 +507,26 @@ static_base AS (
                         MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1) + 
                         (LEAST(gp.end_day_of_month, DATE_PART('day', (DATE_TRUNC('month', MAKE_DATE(DATE_PART('year', r.now_ny)::INT + 1, gp.end_month, 1)) + INTERVAL '1 month - 1 day'))::INT) - 1) * INTERVAL '1 day'
                 END
-            )
+            ) FILTER (WHERE d.door_id IS NOT NULL),
+            MAKE_DATE(DATE_PART('year', r.now_ny)::INT, 12, 31)::timestamp
         )::DATE AS static_end_date
     FROM key_fobs.keyfobs kf
     INNER JOIN key_fobs.properties p 
         ON kf.property_id = p.property_id
-    INNER JOIN key_fobs.property_group_permissions pgp 
+    CROSS JOIN controllers c
+    LEFT JOIN key_fobs.property_group_permissions pgp 
         ON p.property_id = pgp.property_id
-    INNER JOIN key_fobs.group_permissions gp 
+    LEFT JOIN key_fobs.group_permissions gp 
         ON gp.group_id = pgp.group_id
     LEFT JOIN key_fobs.groups g
         ON g.group_id = gp.group_id
     LEFT JOIN suspended_props sp
         ON sp.property_id = p.property_id
-    INNER JOIN door_controller.door d 
+    LEFT JOIN door_controller.door d 
         ON d.door_id = gp.door_id
+       AND d.controller_serial_no = c.controller_id
     CROSS JOIN ref_time r
-    GROUP BY kf.fob_id, p.property_id, d.controller_serial_no
+    GROUP BY kf.fob_id, p.property_id, c.controller_id
 ),
 active_reservations AS (
     SELECT 

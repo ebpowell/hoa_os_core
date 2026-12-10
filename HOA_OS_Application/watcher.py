@@ -215,6 +215,23 @@ class Watcher:
                 raise RuntimeError(
                     f"Controller {controller_id} did not match expected state after {table_change} update"
                 )
+
+        if table_change == "card" and hasattr(self.u, "prune_unlisted_cards"):
+            expected_cards = {
+                int(p["card_number"])
+                for p in payloads
+                if isinstance(p, dict) and p.get("card_number") is not None
+            }
+            if expected_cards:
+                try:
+                    pruned = await self.u.prune_unlisted_cards(controller_id, expected_cards)
+                    if pruned:
+                        log_info(
+                            f"Pruned {len(pruned)} removed/unlisted card(s) from controller {controller_id}: {pruned}"
+                        )
+                except Exception as prune_err:
+                    log_warning(f"Error pruning unlisted cards on controller {controller_id}: {prune_err}")
+
         return True
 
     def is_tier2_synced_today(self, controller_id: int) -> bool:

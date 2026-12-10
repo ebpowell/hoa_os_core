@@ -9,7 +9,7 @@ hardware synchronization and verification methods.
 import asyncio
 import json
 from datetime import date, datetime, time
-from typing import Optional, Union, Dict, Any
+from typing import Optional, Union, Dict, Any, Set, List
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -293,3 +293,44 @@ class UhppoteRestProvider(BaseDoorControllerProvider):
         now_local = datetime.now(ZoneInfo(timezone_name)).replace(tzinfo=None)
         res = self.uhppote_client.set_time(int(controller), now_local)
         return bool(res and getattr(res, "datetime", None))
+
+    async def prune_unlisted_cards(
+        self, controller: int, allowed_card_numbers: Set[int]
+    ) -> List[int]:
+        """
+        Deletes any card stored in controller memory that is not present in allowed_card_numbers.
+        Safety guard: does nothing if allowed_card_numbers is empty so an empty DB query
+        can never wipe a controller.
+        """
+        if not allowed_card_numbers:
+            return []
+
+        cards_resp = self.uhppote_client.get_cards(controller)
+        total_cards = int(getattr(cards_resp, "cards", 0) or 0) if cards_resp else 0
+        if total_cards <= 0:
+            return []
+
+        cards_to_delete: List[int] = []
+        for idx in range(1, total_cards + 1):
+            try:
+                rec = self.uhppote_client.get_card_by_index(controller, idx)
+                card_no = int(getattr(rec, "card_number", 0) or 0) if rec else 0
+                if card_no in (0, 0xFFFFFFFF):
+                    continue
+                if card_no not in allowed_card_numbers:
+                    cards_to_delete.append(card_no)
+            except Exception as exc:
+                log_warning(f"prune_unlisted_cards: error reading index {idx} on controller {controller}: {exc}")
+
+        deleted: List[int] = []
+        for card_no in cards_to_delete:
+            try:
+                res = self.uhppote_client.delete_card(controller, card_no)
+                if res is not None and getattr(res, "deleted", getattr(res, "ok", True)):
+                    deleted.append(card_no)
+                else:
+                    log_warning(f"Controller {controller} rejected delete_card for unlisted card {card_no}")
+            except Exception as exc:
+                log_warning(f"Failed to delete unlisted card {card_no} on controller {controller}: {exc}")
+
+        return deleted
