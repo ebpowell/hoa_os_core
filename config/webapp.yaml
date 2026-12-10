@@ -3,7 +3,7 @@ environment: default
 version: 0.1.0
 settings:
   log_level: INFO
-  postgres_connect_string: host=192.168.51.250 dbname=wntworth_db user=wentworth_user password=ww_s3cret
+  postgres_connect_string: {$POSTGRES_CONNECT_STRING}
   api_server:
     host: wentworthhoa.ddns.net
     port: 5005

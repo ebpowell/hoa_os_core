@@ -11,8 +11,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger("uhppote.async_listener")
 
-DEFAULT_DB_CONFIG = "dbname=wntworth_db user=wentworth_user password=ww_s3cret host=localhost port=5432"
-
 
 async def listen_and_sync(db_config: str, provider: Any) -> None:
     """
