@@ -197,7 +197,7 @@ version: 0.1.0
 
 settings:
   # Connection string to PostgreSQL over private VPN
-  postgres_connect_string: "host=192.168.51.250 dbname=wntworth_db user=wentworth_user password=ww_s3cret"
+  postgres_connect_string: "host=<hostname> dbname=<db_name> user=<username> password=<password>"
 
 uhppoted:
   bind: "0.0.0.0"
@@ -213,9 +213,9 @@ version: 0.1.0
 
 settings:
   log_level: INFO
-  postgres_connect_string: "host=192.168.51.250 dbname=wntworth_db user=wentworth_user password=ww_s3cret"
+  postgres_connect_string: "host=<db_ip_address> dbname=<db_name> user=<username> password=<password>"
   api_server:
-    host: wentworthhoa.ddns.net
+    host: <dyndns_name>
     port: 5005
     key: secret_api_key
 
@@ -241,11 +241,11 @@ ssl:
 | `DATABASE_URL` | PostgreSQL URL override for the web application | `postgresql://user:pass@host:5432/db` |
 | `AUTO_APPLY_MIGRATIONS` | Run checksum-tracked `init/*.sql` migrations automatically on `hoa_os_web` startup | `true` |
 | `CONTROLLER_TIMEZONE` | Timezone used for UHPPOTE controller RTC synchronization and swipe timestamps | `America/New_York` |
-| `POSTGRES_USER` | PostgreSQL username | `wentworth_user` |
-| `POSTGRES_PASSWORD` | PostgreSQL password | `ww_s3cret` |
-| `POSTGRES_DB` | PostgreSQL database name | `wntworth_db` |
-| `POSTGRES_BIND_ADDRESS` | Interface address for PostgreSQL listener in cloud container | `192.168.51.250` (VPN IP) |
-| `EDGE_UNLOCK_URL` | Cloud web app URL pointing to edge unlock endpoint | `http://192.168.51.100:5001` |
+| `POSTGRES_USER` | PostgreSQL username | `<username>` |
+| `POSTGRES_PASSWORD` | PostgreSQL password | `<password>` |
+| `POSTGRES_DB` | PostgreSQL database name | `<db_name>` |
+| `POSTGRES_BIND_ADDRESS` | Interface address for PostgreSQL listener in cloud container | `<db_ip_address>` (VPN IP) |
+| `EDGE_UNLOCK_URL` | Cloud web app URL pointing to edge unlock endpoint | `http://<webapp_ip_address>:5001` |
 | `EDGE_UNLOCK_TOKEN` | Shared secret bearer token for remote door unlock requests | Strong random secret |
 | `EDGE_API_BIND` | Local interface address for the edge unlock API | `0.0.0.0` (all interfaces) or VPN IP |
 | `EDGE_API_PORT` | Port for the edge unlock API | `5001` |

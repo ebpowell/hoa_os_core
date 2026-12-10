@@ -203,8 +203,19 @@ class GoogleCalendarSync:
         start_iso = f"{res_date_str}T{from_time_str}"
         end_iso = f"{res_date_str}T{to_time_str}"
 
-        if event_type in ('HOA Event', 'Community Event', 'Maintenance', 'Association Business', 'Board of Directors', 'Social Event'):
-            default_name = 'Facility Maintenance' if event_type == 'Maintenance' else ('Board Meeting' if event_type in ('HOA Event', 'Board of Directors') else ('Association Business' if event_type == 'Association Business' else 'Community Event'))
+        community_or_hoa_types = (
+            'HOA Event', 'Community Event', 'Community Organization', 'Board Meeting',
+            'Maintenance', 'Association Business', 'Board of Directors', 'Social Event'
+        )
+        location = res.get('door_desc') or 'Community Clubhouse'
+
+        if event_type in community_or_hoa_types:
+            default_name = (
+                'Facility Maintenance' if event_type == 'Maintenance'
+                else ('Board Meeting' if event_type in ('HOA Event', 'Board of Directors', 'Board Meeting')
+                      else ('Association Business' if event_type == 'Association Business'
+                            else event_type))
+            )
             summary = f"{event_type}: {event_name or default_name}"
             description = (
                 f"Official {event_type}\n"
@@ -216,7 +227,11 @@ class GoogleCalendarSync:
                 f"Reservation ID: #{res_id}"
             )
         else:
-            summary = f"Clubhouse Reservation - {address}"
+            is_early_setup_block = str(event_name or '').strip().lower().startswith('early setup')
+            if is_early_setup_block:
+                summary = f"Clubhouse Early Setup - {address}"
+            else:
+                summary = f"Clubhouse Reservation - {address}"
             description = (
                 f"Clubhouse Reservation for {address}\n"
                 f"Property Owner: {owner_name or 'N/A'}\n"
@@ -230,7 +245,7 @@ class GoogleCalendarSync:
         event_payload = {
             'summary': summary,
             'description': description,
-            'location': 'Community Clubhouse',
+            'location': location,
             'start': {
                 'dateTime': start_iso,
                 'timeZone': self.timezone,
@@ -263,25 +278,47 @@ class GoogleCalendarSync:
         return f"{time_str}:00" if len(time_str) == 5 else time_str
 
     def _combine_owner_reservations(self, reservation: Dict[str, Any]) -> Dict[str, Any]:
-        """Combine block rows for the same owner's event into one calendar range."""
+        """Combine multi-block rows for the same event on the same date into one calendar range."""
+        if not self.db_manager:
+            return reservation
+
         event_type = str(reservation.get('event_type') or 'Private Event')
         owner_name = reservation.get('owner_name')
         property_id = reservation.get('property_id')
-        if event_type == 'HOA Event' or not owner_name or property_id is None or not self.db_manager:
-            return reservation
-
+        event_name = (reservation.get('event_name') or '').strip()
+        door_id = reservation.get('door_id')
         reservation_date = self._reservation_date_key(reservation.get('reservation_date'))
+
         rows = getattr(self, '_reservation_sync_rows', None)
         if rows is None:
             rows = self.db_manager.list_reservations()
 
-        matching_rows = [
-            row for row in rows
-            if row.get('event_type', 'Private Event') == event_type
-            and row.get('property_id') == property_id
-            and row.get('owner_name') == owner_name
-            and self._reservation_date_key(row.get('reservation_date')) == reservation_date
-        ]
+        community_or_hoa_types = (
+            'HOA Event', 'Community Event', 'Community Organization', 'Board Meeting',
+            'Maintenance', 'Association Business', 'Board of Directors', 'Social Event'
+        )
+
+        if event_type in community_or_hoa_types:
+            matching_rows = [
+                row for row in rows
+                if str(row.get('event_type') or 'Private Event') == event_type
+                and self._reservation_date_key(row.get('reservation_date')) == reservation_date
+                and (row.get('event_name') or '').strip() == event_name
+                and row.get('property_id') == property_id
+                and row.get('door_id') == door_id
+            ]
+        else:
+            if property_id is None:
+                return reservation
+            matching_rows = [
+                row for row in rows
+                if str(row.get('event_type') or 'Private Event') == event_type
+                and row.get('property_id') == property_id
+                and (not owner_name or row.get('owner_name') == owner_name)
+                and row.get('door_id') == door_id
+                and self._reservation_date_key(row.get('reservation_date')) == reservation_date
+            ]
+
         if not any(str(row.get('reservation_id')) == str(reservation.get('reservation_id')) for row in matching_rows):
             matching_rows.append(reservation)
         matching_rows = list({
@@ -310,25 +347,36 @@ class GoogleCalendarSync:
         return combined
 
     def _fetch_existing_gcal_events(self) -> Dict[str, Any]:
-        """Helper to list existing events keyed by reservation_id."""
+        """Helper to list all non-cancelled existing GCal events keyed by reservation_id (with pagination)."""
         existing_gcal_events = {}
         if self.calendar_service:
             try:
-                events_result = self.calendar_service.events().list(
-                    calendarId=self.calendar_id,
-                    maxResults=2500
-                ).execute()
-                items = events_result.get('items', [])
-                for item in items:
-                    ext_props = item.get('extendedProperties', {}).get('private', {})
-                    res_id_prop = ext_props.get('reservation_id')
-                    if res_id_prop:
-                        existing_gcal_events[str(res_id_prop)] = item
-                    res_ids_prop = ext_props.get('reservation_ids', '')
-                    if res_ids_prop:
-                        reservation_ids = res_ids_prop.split(',')
-                        for reservation_id in reservation_ids:
-                            existing_gcal_events[reservation_id] = item
+                page_token = None
+                while True:
+                    list_kwargs = {
+                        'calendarId': self.calendar_id,
+                        'maxResults': 2500,
+                    }
+                    if page_token:
+                        list_kwargs['pageToken'] = page_token
+                    events_result = self.calendar_service.events().list(**list_kwargs).execute()
+                    items = events_result.get('items', [])
+                    for item in items:
+                        if item.get('status') == 'cancelled':
+                            continue
+                        ext_props = item.get('extendedProperties', {}).get('private', {})
+                        res_id_prop = ext_props.get('reservation_id')
+                        if res_id_prop:
+                            existing_gcal_events[str(res_id_prop).strip()] = item
+                        res_ids_prop = ext_props.get('reservation_ids', '')
+                        if res_ids_prop:
+                            for reservation_id in res_ids_prop.split(','):
+                                clean_id = reservation_id.strip()
+                                if clean_id:
+                                    existing_gcal_events[clean_id] = item
+                    page_token = events_result.get('nextPageToken')
+                    if not page_token:
+                        break
             except Exception as e:
                 log_info(f"GoogleCalendarSync Warning: Could not list existing GCal events: {e}")
         return existing_gcal_events
@@ -527,6 +575,8 @@ class GoogleCalendarSync:
         existing_gcal_events = self._fetch_existing_gcal_events() if (self.calendar_service and not dry_run) else {}
 
         try:
+            active_db_res_ids = {str(r.get('reservation_id')) for r in reservations if r.get('reservation_id') is not None}
+
             for res in reservations:
                 combined_reservation = self._combine_owner_reservations(res)
                 if (
@@ -543,6 +593,32 @@ class GoogleCalendarSync:
                     updated_count += 1
                 elif action == 'dry_run':
                     created_count += 1
+
+            # Prune orphaned future HOA_OS-managed events whose reservations were deleted from Postgres
+            if existing_gcal_events and not dry_run:
+                today_str = datetime.date.today().strftime('%Y-%m-%d')
+                pruned_event_ids = set()
+                for mapped_res_id, gcal_event in list(existing_gcal_events.items()):
+                    gcal_id = gcal_event.get('id')
+                    if not gcal_id or gcal_id in pruned_event_ids:
+                        continue
+                    ext_props = gcal_event.get('extendedProperties', {}).get('private', {})
+                    event_res_ids = {
+                        rid.strip()
+                        for rid in (ext_props.get('reservation_ids') or ext_props.get('reservation_id') or '').split(',')
+                        if rid.strip()
+                    }
+                    if not event_res_ids or (event_res_ids & active_db_res_ids):
+                        continue
+                    start_dt = (gcal_event.get('start') or {}).get('dateTime') or (gcal_event.get('start') or {}).get('date') or ''
+                    if start_dt[:10] >= today_str:
+                        del_result = self.delete_single_reservation(
+                            mapped_res_id,
+                            existing_gcal_events=existing_gcal_events,
+                            dry_run=dry_run
+                        )
+                        results.append(del_result)
+                        pruned_event_ids.add(gcal_id)
         finally:
             del self._reservation_sync_rows
 

@@ -1352,7 +1352,20 @@ class FobDatabaseManager:
                 cur.execute(query, (value, reservation_id))
                 rowcount = cur.rowcount
 
-                # Propagate status update to companion previous-day Early Setup reservation (and sibling blocks)
+                # Propagate status update to sibling blocks on the same date for this property
+                if rowcount > 0 and prop_id is not None and res_date is not None:
+                    cur.execute(
+                        f"""
+                        UPDATE key_fobs.clubhouse_reservations
+                        SET {field} = %s
+                        WHERE property_id = %s
+                          AND reservation_date = %s
+                          AND reservation_id <> %s;
+                        """,
+                        (value, prop_id, res_date, reservation_id)
+                    )
+
+                # Also propagate status update to companion previous-day Early Setup reservation
                 if rowcount > 0 and prop_id is not None and res_date is not None and is_early_setup:
                     prev_date = res_date - datetime.timedelta(days=1)
                     cur.execute(

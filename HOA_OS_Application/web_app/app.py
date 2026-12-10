@@ -82,6 +82,37 @@ def trigger_gcal_sync(reservation_id, action='sync'):
             if res_dict:
                 res = syncer.sync_single_reservation(res_dict)
                 log_info(f"Web UI GCal Sync Result for Reservation #{reservation_id}: {res.get('action')}")
+
+                # Also sync companion previous-day Early Setup row if present
+                if res_dict.get('early_setup') is True and res_dict.get('property_id') and res_dict.get('reservation_date'):
+                    try:
+                        res_date = res_dict['reservation_date']
+                        if isinstance(res_date, str):
+                            res_date = datetime.datetime.strptime(res_date, '%Y-%m-%d').date()
+                        elif isinstance(res_date, datetime.datetime):
+                            res_date = res_date.date()
+                        if isinstance(res_date, datetime.date):
+                            prev_date = res_date - datetime.timedelta(days=1)
+                            all_rows = get_db_mgr().list_reservations(future_only=False)
+                            for candidate in all_rows:
+                                cand_date = candidate.get('reservation_date')
+                                if isinstance(cand_date, str):
+                                    cand_date = datetime.datetime.strptime(cand_date, '%Y-%m-%d').date()
+                                elif isinstance(cand_date, datetime.datetime):
+                                    cand_date = cand_date.date()
+                                if (
+                                    candidate.get('property_id') == res_dict.get('property_id')
+                                    and cand_date == prev_date
+                                    and candidate.get('early_setup')
+                                    and str(candidate.get('reservation_id')) != str(reservation_id)
+                                ):
+                                    setup_res = syncer.sync_single_reservation(candidate)
+                                    log_info(
+                                        f"Web UI GCal Sync Result for Early Setup Reservation "
+                                        f"#{candidate.get('reservation_id')}: {setup_res.get('action')}"
+                                    )
+                    except Exception as setup_err:
+                        log_info(f"Web UI GCal Sync Notice for Early Setup companion of #{reservation_id}: {setup_err}")
     except Exception as e:
         log_info(f"Web UI GCal Sync Notice for Reservation #{reservation_id}: {e}")
 
