@@ -1,5 +1,6 @@
 requests
 psycopg2-binary
+psycopg[binary]
 PyYAML
 Flask
 waitress

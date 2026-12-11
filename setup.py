@@ -6,17 +6,17 @@ setup(
     version='0.2',
     packages=find_packages(exclude=['tests', 'tests.*', 'my_venv*', '.venv*']),
     install_requires=[
-        'requests', 'psycopg2-binary', 'PyYAML', 'Flask', 'waitress', 'Werkzeug',
-        'pyOpenSSL', 'cryptography',
+        'requests', 'psycopg2-binary', 'psycopg[binary]', 'PyYAML', 'Flask',
+        'waitress', 'Werkzeug', 'pyOpenSSL', 'cryptography',
     ],
 
     entry_points={
         'console_scripts': [
             'hoa_os_web=HOA_OS_Application.web_app.app:main',
-            'sync_controller=HOA_OS_Application.update_access_v2:main',
-            'update_access=HOA_OS_Application.update_access_v2:main',
+            'sync_controller=HOA_OS_Application.archive.update_access_v2:main',
+            'update_access=HOA_OS_Application.archive.update_access_v2:main',
             'deploy_triggers=HOA_OS_Application.deploy_triggers:main',
-            'collect_metrics=HOA_OS_Application.collect_metrics:main',
+            'collect_metrics=HOA_OS_Application.archive.collect_metrics:main',
             'double_swipe_lock=HOA_OS_Application.double_swipe_lock:main'
         ]
     },

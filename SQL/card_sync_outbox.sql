@@ -109,16 +109,20 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE FUNCTION uhppoted.f_notify_property_group_change()
 RETURNS TRIGGER AS $$
 DECLARE
-    v_property_id INT;
+    v_prop_ids INT[];
     v_fob RECORD;
 BEGIN
-    v_property_id := COALESCE(NEW.property_id, OLD.property_id);
+    IF TG_OP = 'UPDATE' AND OLD.property_id IS DISTINCT FROM NEW.property_id THEN
+        v_prop_ids := ARRAY[OLD.property_id, NEW.property_id];
+    ELSE
+        v_prop_ids := ARRAY[COALESCE(NEW.property_id, OLD.property_id)];
+    END IF;
 
     INSERT INTO uhppoted.card_sync_queue (controller_id, fob_id, action, status)
     SELECT DISTINCT c.serial_number, kf.fob_id, 'UPSERT', 'PENDING'
     FROM key_fobs.keyfobs kf
     CROSS JOIN door_controller.controller c
-    WHERE kf.property_id = v_property_id
+    WHERE kf.property_id = ANY(v_prop_ids)
       AND c.serial_number IS NOT NULL
     ON CONFLICT (controller_id, fob_id)
     DO UPDATE SET
@@ -128,7 +132,7 @@ BEGIN
         updated_at = CLOCK_TIMESTAMP();
 
     FOR v_fob IN
-        SELECT DISTINCT fob_id FROM key_fobs.keyfobs WHERE property_id = v_property_id
+        SELECT DISTINCT fob_id FROM key_fobs.keyfobs WHERE property_id = ANY(v_prop_ids)
     LOOP
         PERFORM pg_notify(
             'uhppote_card_sync',
