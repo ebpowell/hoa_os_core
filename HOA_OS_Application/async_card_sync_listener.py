@@ -63,15 +63,24 @@ async def process_outbox_queue(conn: AsyncConnection, provider: Any) -> None:
             try:
                 if action == "DELETE":
                     logger.info(f"Executing DELETE for Fob {fob_id} on Controller {controller_id}")
-                    if hasattr(provider, "revoke_card"):
-                        await provider.revoke_card(controller_id, fob_id)
-                    else:
+                    if hasattr(provider, "uhppote_client"):
                         provider.uhppote_client.delete_card(controller_id, fob_id)
+                    elif hasattr(provider, "revoke_card"):
+                        await provider.revoke_card(fob_id)
                 else:
-                    # Query latest state from consolidated view
+                    # Query latest state from consolidated view for this specific (card_number, controller_id)
+                    # without stripping card_number (v_view_to_json_filtered removes its filter column).
                     await cur.execute(
-                        "SELECT uhppoted.v_view_to_json_filtered('uhppoted.v_card_consolidated'::regclass, 'card_number', %s)",
-                        (fob_id,)
+                        """
+                        SELECT COALESCE(
+                            jsonb_agg(to_jsonb(t) - 'controller_id'),
+                            '[]'::jsonb
+                        )
+                        FROM uhppoted.v_card_consolidated t
+                        WHERE t.card_number = %s
+                          AND t.controller_id = %s
+                        """,
+                        (fob_id, controller_id)
                     )
                     row = await cur.fetchone()
                     card_payloads = row[0] if row else None
@@ -81,6 +90,8 @@ async def process_outbox_queue(conn: AsyncConnection, provider: Any) -> None:
 
                     if card_payloads:
                         for card_payload in card_payloads:
+                            if "card_number" not in card_payload:
+                                card_payload["card_number"] = int(fob_id)
                             logger.info(f"Syncing UPSERT for Fob {fob_id} on Controller {controller_id}")
                             await provider.sync_card_from_json(controller_id, card_payload)
                             

@@ -33,9 +33,9 @@ RETURNS TRIGGER AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
         INSERT INTO uhppoted.card_sync_queue (controller_id, fob_id, action, status)
-        SELECT DISTINCT d.controller, OLD.fob_id, 'DELETE', 'PENDING'
-        FROM door_controller.door d
-        WHERE d.controller IS NOT NULL
+        SELECT DISTINCT c.serial_number, OLD.fob_id, 'DELETE', 'PENDING'
+        FROM door_controller.controller c
+        WHERE c.serial_number IS NOT NULL
         ON CONFLICT (controller_id, fob_id) 
         DO UPDATE SET 
             action = EXCLUDED.action,
@@ -51,9 +51,9 @@ BEGIN
         -- If fob_id changed, delete the old fob from controllers first
         IF OLD.fob_id IS DISTINCT FROM NEW.fob_id THEN
             INSERT INTO uhppoted.card_sync_queue (controller_id, fob_id, action, status)
-            SELECT DISTINCT d.controller, OLD.fob_id, 'DELETE', 'PENDING'
-            FROM door_controller.door d
-            WHERE d.controller IS NOT NULL
+            SELECT DISTINCT c.serial_number, OLD.fob_id, 'DELETE', 'PENDING'
+            FROM door_controller.controller c
+            WHERE c.serial_number IS NOT NULL
             ON CONFLICT (controller_id, fob_id) 
             DO UPDATE SET 
                 action = EXCLUDED.action,
@@ -69,9 +69,9 @@ BEGIN
 
         -- Enqueue upsert for new fob
         INSERT INTO uhppoted.card_sync_queue (controller_id, fob_id, action, status)
-        SELECT DISTINCT d.controller, NEW.fob_id, 'UPSERT', 'PENDING'
-        FROM door_controller.door d
-        WHERE d.controller IS NOT NULL
+        SELECT DISTINCT c.serial_number, NEW.fob_id, 'UPSERT', 'PENDING'
+        FROM door_controller.controller c
+        WHERE c.serial_number IS NOT NULL
         ON CONFLICT (controller_id, fob_id) 
         DO UPDATE SET 
             action = EXCLUDED.action,
@@ -85,9 +85,9 @@ BEGIN
         );
     ELSE -- INSERT
         INSERT INTO uhppoted.card_sync_queue (controller_id, fob_id, action, status)
-        SELECT DISTINCT d.controller, NEW.fob_id, 'UPSERT', 'PENDING'
-        FROM door_controller.door d
-        WHERE d.controller IS NOT NULL
+        SELECT DISTINCT c.serial_number, NEW.fob_id, 'UPSERT', 'PENDING'
+        FROM door_controller.controller c
+        WHERE c.serial_number IS NOT NULL
         ON CONFLICT (controller_id, fob_id) 
         DO UPDATE SET 
             action = EXCLUDED.action,
@@ -105,9 +105,50 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- 2b. Trigger Function for Property Group Permission Changes (enqueues UPSERT for all property fobs)
+CREATE OR REPLACE FUNCTION uhppoted.f_notify_property_group_change()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_property_id INT;
+    v_fob RECORD;
+BEGIN
+    v_property_id := COALESCE(NEW.property_id, OLD.property_id);
+
+    INSERT INTO uhppoted.card_sync_queue (controller_id, fob_id, action, status)
+    SELECT DISTINCT c.serial_number, kf.fob_id, 'UPSERT', 'PENDING'
+    FROM key_fobs.keyfobs kf
+    CROSS JOIN door_controller.controller c
+    WHERE kf.property_id = v_property_id
+      AND c.serial_number IS NOT NULL
+    ON CONFLICT (controller_id, fob_id)
+    DO UPDATE SET
+        action = 'UPSERT',
+        status = 'PENDING',
+        attempts = 0,
+        updated_at = CLOCK_TIMESTAMP();
+
+    FOR v_fob IN
+        SELECT DISTINCT fob_id FROM key_fobs.keyfobs WHERE property_id = v_property_id
+    LOOP
+        PERFORM pg_notify(
+            'uhppote_card_sync',
+            json_build_object('fob_id', v_fob.fob_id, 'action', 'UPSERT')::text
+        );
+    END LOOP;
+
+    RETURN COALESCE(NEW, OLD);
+END;
+$$ LANGUAGE plpgsql;
+
 -- 3. Attach Triggers to Core Tables
 DROP TRIGGER IF EXISTS trg_keyfobs_sync ON key_fobs.keyfobs;
 
 CREATE TRIGGER trg_keyfobs_sync
     AFTER INSERT OR UPDATE OR DELETE ON key_fobs.keyfobs
     FOR EACH ROW EXECUTE FUNCTION uhppoted.f_notify_card_change();
+
+DROP TRIGGER IF EXISTS trg_property_group_permissions_card_sync ON key_fobs.property_group_permissions;
+
+CREATE TRIGGER trg_property_group_permissions_card_sync
+    AFTER INSERT OR UPDATE OR DELETE ON key_fobs.property_group_permissions
+    FOR EACH ROW EXECUTE FUNCTION uhppoted.f_notify_property_group_change();
