@@ -19,9 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt && \
 
 # Copy application packages and setup configuration
 COPY HOA_OS_Application /app/HOA_OS_Application
-COPY DocumentProcessing /app/DocumentProcessing
 COPY GCal_Integration /app/GCal_Integration
-COPY PaymentProcessing /app/PaymentProcessing
 COPY setup.py /app/setup.py
 COPY MANIFEST.in /app/MANIFEST.in
 

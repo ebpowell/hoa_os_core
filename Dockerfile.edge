@@ -30,11 +30,8 @@ COPY requirements_edge.txt /app/requirements_edge.txt
 RUN pip install --no-cache-dir --prefer-binary -r /app/requirements_edge.txt
 # Copy application codebase
 COPY HOA_OS_Application /app/HOA_OS_Application
-COPY DocumentProcessing /app/DocumentProcessing
-COPY GCal_Integration /app/GCal_Integration
-COPY PaymentProcessing /app/PaymentProcessing
 COPY setup.py /app/setup.py
-# Install application package
+# Install application package`
 RUN pip install --no-cache-dir .
 RUN mkdir -p /app/config /app/log
 # Copy cross-compiled Go binary from builder stage
