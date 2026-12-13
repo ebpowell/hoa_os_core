@@ -4,11 +4,11 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
-from HOA_OS_Application.realtime_swipe_listener import SwipeListener
+from HOA_OS_Application.edge.realtime_swipe_listener import SwipeListener
 
 
 class TestSwipeListenerTimezone(unittest.TestCase):
-    @patch("HOA_OS_Application.realtime_swipe_listener.connect")
+    @patch("HOA_OS_Application.edge.realtime_swipe_listener.connect")
     def setUp(self, mock_connect):
         self.mock_db = MagicMock()
         mock_connect.return_value = self.mock_db
@@ -34,7 +34,7 @@ class TestSwipeListenerTimezone(unittest.TestCase):
         self.assertEqual(call_kwargs["fob_id"], 1864896)
         self.assertEqual(call_kwargs["status"], "Allow")
 
-    @patch("HOA_OS_Application.realtime_swipe_listener.connect")
+    @patch("HOA_OS_Application.edge.realtime_swipe_listener.connect")
     def test_utc_event_timestamp_converted_to_eastern_time(self, mock_connect):
         mock_connect.return_value = MagicMock()
         with patch.dict(os.environ, {"CONTROLLER_TIMEZONE": "UTC"}):
@@ -58,7 +58,7 @@ class TestSwipeListenerTimezone(unittest.TestCase):
         self.assertEqual(call_kwargs["fob_id"], 12345)
         self.assertEqual(call_kwargs["status"], "Allow")
 
-    @patch("HOA_OS_Application.realtime_swipe_listener.connect")
+    @patch("HOA_OS_Application.edge.realtime_swipe_listener.connect")
     def test_summer_utc_event_timestamp_converted_to_edt(self, mock_connect):
         mock_connect.return_value = MagicMock()
         with patch.dict(os.environ, {"CONTROLLER_TIMEZONE": "UTC"}):

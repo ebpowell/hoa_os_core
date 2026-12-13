@@ -1,23 +1,2 @@
-requests
-psycopg2-binary
-psycopg[binary]
-PyYAML
-Flask
-waitress
-pyOpenSSL
-cryptography
-google-api-python-client
-google-auth
-# cv2
-# numpy
-# pypdf
-# pdf2image
-stripe
-opencv-python-headless
-numpy
-pypdf
-pdf2image
-# stripe
-uhppoted
-httpx
-pydantic
+-r requirements_web.txt
+-r requirements_edge.txt

@@ -10,7 +10,7 @@ from datetime import date
 from uhppoted import uhppote
 from uhppoted.errors import CardNotFound
 
-from HOA_OS_Application.lib.utils import load_config
+from HOA_OS_Application.shared.utils import load_config
 
 
 def query_controller(controller_sn: int, specific_card: int = None, dump_all: bool = False):

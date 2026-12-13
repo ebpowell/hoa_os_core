@@ -16,9 +16,9 @@ except (ImportError, Exception):
         def Identifier(s):
             return s
     sql = _MockSql()
-from HOA_OS_Application.lib.DoorControllerAdapter import UhppoteRestProvider
-from HOA_OS_Application.lib.base import DoorAccessCard, u as uhppote_client
-from HOA_OS_Application.lib.utils import load_config, log_info, log_error, log_warning
+from HOA_OS_Application.edge.DoorControllerAdapter import UhppoteRestProvider
+from HOA_OS_Application.edge.base import DoorAccessCard, u as uhppote_client
+from HOA_OS_Application.shared.utils import load_config, log_info, log_error, log_warning
 
 
 def unlock_door(controller_id: int, door_no: int, controller_ip: Optional[str] = None) -> bool:

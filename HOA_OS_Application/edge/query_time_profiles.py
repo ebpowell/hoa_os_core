@@ -9,7 +9,7 @@ from datetime import date
 from uhppoted import uhppote
 from uhppoted.errors import TimeProfileNotFound
 
-from HOA_OS_Application.lib.utils import load_config
+from HOA_OS_Application.shared.utils import load_config
 
 
 def format_segment(seg):

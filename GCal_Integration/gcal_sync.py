@@ -11,7 +11,7 @@ try:
 except ImportError:
     GOOGLE_API_AVAILABLE = False
 
-from HOA_OS_Application.lib.utils import log_info, load_config, log_error
+from HOA_OS_Application.shared.utils import log_info, load_config, log_error
 
 logger = logging.getLogger(__name__)
 
@@ -563,7 +563,7 @@ class GoogleCalendarSync:
         Returns tuple of (created_count, updated_count, synced_events_list).
         """
         if not self.db_manager:
-            from HOA_OS_Application.lib.db_manager import FobDatabaseManager
+            from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
             self.db_manager = FobDatabaseManager()
 
         reservations = self.db_manager.list_reservations()

@@ -1,7 +1,7 @@
 # Manual script to test AccessSynchronizer against a real Door Controller
 
 from HOA_OS_Application.archive.update_access_v2 import AccessSynchronizer
-from HOA_OS_Application.lib.utils import load_config
+from HOA_OS_Application.shared.utils import load_config
 
 
 

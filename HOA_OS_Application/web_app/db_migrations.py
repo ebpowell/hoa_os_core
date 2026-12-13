@@ -18,7 +18,7 @@ try:
 except ImportError:
     psycopg2 = None
 
-from HOA_OS_Application.lib.utils import load_config, log_error, log_info, log_warning
+from HOA_OS_Application.shared.utils import load_config, log_error, log_info, log_warning
 
 # Scripts skipped during live incremental migrations:
 # 01_init_db.sql is the initial bootstrap DDL for empty databases only.

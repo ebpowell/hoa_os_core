@@ -1,7 +1,7 @@
 """
 DEPRECATED: This module has been deprecated and archived.
 Orphaned card handling and periodic controller reconciliation is now managed
-by HOA_OS_Application.watcher / uhppoted event workflows.
+by HOA_OS_Application.edge.watcher / uhppoted event workflows.
 """
 
 import warnings
@@ -15,10 +15,10 @@ import argparse
 import threading
 import time
 
-from HOA_OS_Application.lib.base import u as uhppote_client
-from HOA_OS_Application.lib.controller_scheduler import ControllerScheduler
-from HOA_OS_Application.lib.db_manager import FobDatabaseManager
-from HOA_OS_Application.lib.utils import load_config, log_error, log_info
+from HOA_OS_Application.edge.base import u as uhppote_client
+from HOA_OS_Application.archive.controller_scheduler import ControllerScheduler
+from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
+from HOA_OS_Application.shared.utils import load_config, log_error, log_info
 
 
 class RemoveOrphanedFobs(ControllerScheduler):

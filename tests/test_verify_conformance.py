@@ -2,14 +2,14 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from HOA_OS_Application.verify_conformance import (
+from HOA_OS_Application.edge.verify_conformance import (
     ConformanceVerifier,
     EXPECTED_TRIGGERS,
 )
 
 
 class TestConformanceVerifier(unittest.TestCase):
-    @patch("HOA_OS_Application.verify_conformance.connect")
+    @patch("HOA_OS_Application.edge.verify_conformance.connect")
     def test_enables_autocommit_on_connection(self, mock_connect):
         conn = MagicMock()
         mock_connect.return_value = conn
@@ -17,7 +17,7 @@ class TestConformanceVerifier(unittest.TestCase):
         with ConformanceVerifier("postgresql://db") as verifier:
             self.assertTrue(verifier.conn.autocommit)
 
-    @patch("HOA_OS_Application.verify_conformance.connect")
+    @patch("HOA_OS_Application.edge.verify_conformance.connect")
     def test_check_triggers_pass_and_fail(self, mock_connect):
         conn = MagicMock()
         cur = conn.cursor.return_value.__enter__.return_value
@@ -39,7 +39,7 @@ class TestConformanceVerifier(unittest.TestCase):
             self.assertIn("missing=", res.detail)
             self.assertIn("not_enabled=", res.detail)
 
-    @patch("HOA_OS_Application.verify_conformance.connect")
+    @patch("HOA_OS_Application.edge.verify_conformance.connect")
     def test_check_update_columns_pass_and_fail(self, mock_connect):
         conn = MagicMock()
         cur = conn.cursor.return_value.__enter__.return_value
@@ -59,7 +59,7 @@ class TestConformanceVerifier(unittest.TestCase):
             self.assertEqual(res.status, "FAIL")
             self.assertIn("pushed_timestamp", res.detail)
 
-    @patch("HOA_OS_Application.verify_conformance.connect")
+    @patch("HOA_OS_Application.edge.verify_conformance.connect")
     def test_check_idle_in_transaction_detects_stuck_sessions(self, mock_connect):
         conn = MagicMock()
         cur = conn.cursor.return_value.__enter__.return_value
@@ -75,7 +75,7 @@ class TestConformanceVerifier(unittest.TestCase):
             self.assertEqual(res.status, "FAIL")
             self.assertIn("pid=1234", res.detail)
 
-    @patch("HOA_OS_Application.verify_conformance.connect")
+    @patch("HOA_OS_Application.edge.verify_conformance.connect")
     def test_verify_live_controllers_filters_fob_and_reports_mismatch(self, mock_connect):
         conn = MagicMock()
         cur = conn.cursor.return_value.__enter__.return_value

@@ -19,11 +19,11 @@ Verifies:
                  --live-controller is supplied).
 
 Usage:
-    python -m HOA_OS_Application.verify_conformance preflight
-    python -m HOA_OS_Application.verify_conformance reservation --fob 2883905
-    python -m HOA_OS_Application.verify_conformance swipes --fob 2883905 --minutes 30
-    python -m HOA_OS_Application.verify_conformance controller --fob 2883905
-    python -m HOA_OS_Application.verify_conformance all --fob 2883905 --live-controller
+    python -m HOA_OS_Application.edge.verify_conformance preflight
+    python -m HOA_OS_Application.edge.verify_conformance reservation --fob 2883905
+    python -m HOA_OS_Application.edge.verify_conformance swipes --fob 2883905 --minutes 30
+    python -m HOA_OS_Application.edge.verify_conformance controller --fob 2883905
+    python -m HOA_OS_Application.edge.verify_conformance all --fob 2883905 --live-controller
 """
 
 import argparse
@@ -39,7 +39,7 @@ except ImportError:
     connect = None
     sql = None
 
-from HOA_OS_Application.lib.utils import load_config
+from HOA_OS_Application.shared.utils import load_config
 
 
 EXPECTED_TRIGGERS = {
@@ -340,7 +340,7 @@ class ConformanceVerifier:
         self, fob_id: Optional[int] = None
     ) -> List[CheckResult]:
         if self._provider is None:
-            from HOA_OS_Application.lib.DoorControllerAdapter import (
+            from HOA_OS_Application.edge.DoorControllerAdapter import (
                 UhppoteRestProvider,
             )
 

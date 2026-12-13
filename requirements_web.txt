@@ -1,0 +1,10 @@
+Flask
+waitress
+Werkzeug
+psycopg2-binary
+PyYAML
+requests
+pyOpenSSL
+cryptography
+google-api-python-client
+google-auth

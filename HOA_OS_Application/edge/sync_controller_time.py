@@ -7,13 +7,13 @@ are aligned with facility schedules.
 
 Usage:
     # Query current time on all controllers:
-    python3 -m HOA_OS_Application.sync_controller_time
+    python3 -m HOA_OS_Application.edge.sync_controller_time
 
     # Synchronize all controller clocks to current America/New_York time:
-    python3 -m HOA_OS_Application.sync_controller_time --set
+    python3 -m HOA_OS_Application.edge.sync_controller_time --set
 
     # Synchronize a specific controller:
-    python3 -m HOA_OS_Application.sync_controller_time --controller 405419896 --set
+    python3 -m HOA_OS_Application.edge.sync_controller_time --controller 405419896 --set
 """
 
 import sys
@@ -28,7 +28,7 @@ except ImportError:
     connect = None
 
 from uhppoted import uhppote
-from HOA_OS_Application.lib.utils import load_config, log_info, log_error, log_warning
+from HOA_OS_Application.shared.utils import load_config, log_info, log_error, log_warning
 
 
 def get_controllers_from_db(connect_string: str) -> List[Tuple[int, str]]:

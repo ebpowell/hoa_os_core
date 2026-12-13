@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 import datetime
 
-from HOA_OS_Application.lib.db_manager import FobDatabaseManager
+from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
 from HOA_OS_Application.archive.update_access_v2 import AccessSynchronizer
 
 

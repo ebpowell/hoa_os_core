@@ -34,7 +34,7 @@ class TestAccessSynchronizer(unittest.TestCase):
         self.assertEqual(self.sync.parse_door_name(None), None)
 
     def test_get_expected_permissions(self):
-        from HOA_OS_Application.lib.db_manager import FobDatabaseManager
+        from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
         real_db_mgr = FobDatabaseManager('postgresql://db')
         mock_conn = MagicMock()
         mock_cur = MagicMock()
@@ -190,7 +190,7 @@ class TestAccessSynchronizer(unittest.TestCase):
         self.assertEqual(schedule[1], datetime(2026, 6, 17, 8, 0, 0))
         self.assertEqual(schedule[2], datetime(2026, 6, 17, 22, 0, 0))
 
-    @patch('HOA_OS_Application.lib.controller_scheduler.datetime')
+    @patch('HOA_OS_Application.archive.controller_scheduler.datetime')
     @patch('HOA_OS_Application.archive.update_access_v2.time.sleep')
     @patch.object(AccessSynchronizer, 'synchronize_access')
     @patch.object(AccessSynchronizer, 'derive_run_schedule')

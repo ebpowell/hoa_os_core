@@ -27,7 +27,7 @@ except ImportError:
 
 from uhppoted import uhppote
 
-from HOA_OS_Application.lib.utils import load_config, log_error, log_info, log_warning
+from HOA_OS_Application.shared.utils import load_config, log_error, log_info, log_warning
 
 
 def create_uhppote_client(config=None):
@@ -398,7 +398,7 @@ def main():
         sys.exit(0 if ok else 1)
 
     if args.listen:
-        from HOA_OS_Application.realtime_swipe_listener import SwipeListener
+        from HOA_OS_Application.edge.realtime_swipe_listener import SwipeListener
         print("Starting SwipeListener with DoubleSwipeLock enabled...")
         listener = SwipeListener()
         listener.run()

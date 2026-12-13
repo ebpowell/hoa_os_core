@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import MagicMock, patch
-from HOA_OS_Application.lib.ledger_manager import (
+from HOA_OS_Application.web_app.ledger_manager import (
     Posting,
     Transaction,
     LedgerEngine

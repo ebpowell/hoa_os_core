@@ -9,7 +9,7 @@ import os
 import warnings
 from urllib.parse import urlsplit, urlunsplit
 import requests
-from HOA_OS_Application.lib.utils import load_config, log_info, log_error
+from HOA_OS_Application.shared.utils import load_config, log_info, log_error
 
 DEFAULT_API_URL = 'http://beseen-api'
 DEFAULT_API_PORT = 5000
@@ -151,7 +151,7 @@ class ApiClient:
         Returns a list of dicts: {record_id, fob_id, status, owner_name, controller_url}.
         Raises ExternalSystemError if the API cannot be reached or returns an error.
         """
-        from HOA_OS_Application.lib.exceptions import ExternalSystemError
+        from HOA_OS_Application.archive.exceptions import ExternalSystemError
         fobs = []
         cursor = None
         for _ in range(max_pages):

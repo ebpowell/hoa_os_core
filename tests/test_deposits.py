@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch, MagicMock
 
-from HOA_OS_Application.lib.db_manager import FobDatabaseManager
+from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
 
 class TestClubhouseDeposits(unittest.TestCase):
 
@@ -17,8 +17,8 @@ class TestClubhouseDeposits(unittest.TestCase):
 
         return mock_conn, mock_cursor
 
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._get_connection')
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._create_reservation_tables')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._get_connection')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._create_reservation_tables')
     def test_add_clubhouse_deposit(self, mock_create_tables, mock_get_conn):
         mock_conn, mock_cursor = self._setup_mock_db(mock_get_conn)
         mock_cursor.fetchone.return_value = (101,)
@@ -35,7 +35,7 @@ class TestClubhouseDeposits(unittest.TestCase):
         self.assertEqual(dep_id, 101)
         self.assertTrue(mock_cursor.execute.called)
 
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._get_connection')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._get_connection')
     def test_list_clubhouse_deposits(self, mock_get_conn):
         mock_conn, mock_cursor = self._setup_mock_db(mock_get_conn)
         mock_cursor.fetchall.return_value = [
@@ -49,7 +49,7 @@ class TestClubhouseDeposits(unittest.TestCase):
         self.assertEqual(deposits[0]['deposit_status'], 'On File')
         self.assertEqual(deposits[0]['address'], '429 Gwinhurst Rd')
 
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._get_connection')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._get_connection')
     def test_update_clubhouse_deposit(self, mock_get_conn):
         mock_conn, mock_cursor = self._setup_mock_db(mock_get_conn)
         mock_cursor.fetchone.return_value = {'property_id': 181, 'reservation_id': 5}
@@ -64,7 +64,7 @@ class TestClubhouseDeposits(unittest.TestCase):
 
         self.assertTrue(mock_cursor.execute.called)
 
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._get_connection')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._get_connection')
     def test_delete_clubhouse_deposit(self, mock_get_conn):
         mock_conn, mock_cursor = self._setup_mock_db(mock_get_conn)
 

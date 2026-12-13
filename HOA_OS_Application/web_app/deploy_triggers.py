@@ -5,7 +5,7 @@ try:
 except ImportError:
     from unittest.mock import MagicMock
     psycopg2 = MagicMock()
-from HOA_OS_Application.lib.utils import load_config, log_info, log_error
+from HOA_OS_Application.shared.utils import load_config, log_info, log_error
 
 def find_init_dir():
     """

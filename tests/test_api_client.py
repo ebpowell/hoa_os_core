@@ -1,5 +1,5 @@
 """
-Contract tests for HOA_OS_Application.lib.api_client.ApiClient.
+Contract tests for HOA_OS_Application.archive.api_client.ApiClient.
 
 Verifies each method calls the correct BeSeen REST endpoint (URL, verb, payload)
 and handles failures gracefully. No network access is performed.
@@ -7,8 +7,8 @@ and handles failures gracefully. No network access is performed.
 import unittest
 from unittest.mock import MagicMock, patch
 
-from HOA_OS_Application.lib.api_client import ApiClient
-from HOA_OS_Application.lib.exceptions import ExternalSystemError
+from HOA_OS_Application.archive.api_client import ApiClient
+from HOA_OS_Application.archive.exceptions import ExternalSystemError
 
 BASE = 'http://beseen-api.test:5000'
 CTRL = 'http://10.0.0.5'
@@ -38,23 +38,23 @@ class TestApiClient(unittest.TestCase):
             )
             self.assertEqual(ApiClient(config={}).api_url, 'http://beseen-api:5000')
 
-    @patch('HOA_OS_Application.lib.api_client.requests.get')
+    @patch('HOA_OS_Application.archive.api_client.requests.get')
     def test_get_fob_record_id(self, mock_get):
         mock_get.return_value = _resp(200, {'status': 'success', 'record_id': 42})
         self.assertEqual(self.client.get_fob_record_id(1234, controller_url=CTRL), 42)
         mock_get.assert_called_once_with(f"{BASE}/api/fob/record_id",
                                          params={'controller_url': CTRL, 'fob_id': 1234}, timeout=3)
 
-    @patch('HOA_OS_Application.lib.api_client.requests.get')
+    @patch('HOA_OS_Application.archive.api_client.requests.get')
     def test_get_fob_record_id_not_found(self, mock_get):
         mock_get.return_value = _resp(404, {'status': 'error'})
         self.assertIsNone(self.client.get_fob_record_id(1234))
 
-    @patch('HOA_OS_Application.lib.api_client.requests.get', side_effect=ConnectionError('down'))
+    @patch('HOA_OS_Application.archive.api_client.requests.get', side_effect=ConnectionError('down'))
     def test_get_fob_record_id_network_error(self, _):
         self.assertIsNone(self.client.get_fob_record_id(1234))
 
-    @patch('HOA_OS_Application.lib.api_client.requests.post')
+    @patch('HOA_OS_Application.archive.api_client.requests.post')
     def test_add_fob(self, mock_post):
         mock_post.return_value = _resp(201, {'status': 'success', 'record_id': 7})
         res = self.client.add_fob(55, 'Jane Doe', controller_url=CTRL)
@@ -63,12 +63,12 @@ class TestApiClient(unittest.TestCase):
                                           json={'fob_id': 55, 'owner_name': 'Jane Doe', 'controller_url': CTRL},
                                           timeout=3)
 
-    @patch('HOA_OS_Application.lib.api_client.requests.post')
+    @patch('HOA_OS_Application.archive.api_client.requests.post')
     def test_add_fob_failure(self, mock_post):
         mock_post.return_value = _resp(500, text='boom')
         self.assertIsNone(self.client.add_fob(55))
 
-    @patch('HOA_OS_Application.lib.api_client.requests.delete')
+    @patch('HOA_OS_Application.archive.api_client.requests.delete')
     def test_delete_fob(self, mock_del):
         mock_del.return_value = _resp(200, {'status': 'success', 'deleted': True})
         self.assertEqual(self.client.delete_fob(55, controller_url=CTRL)['status'], 'success')
@@ -78,7 +78,7 @@ class TestApiClient(unittest.TestCase):
             timeout=3
         )
 
-    @patch('HOA_OS_Application.lib.api_client.requests.put')
+    @patch('HOA_OS_Application.archive.api_client.requests.put')
     def test_update_fob_permissions_normalizes(self, mock_put):
         mock_put.return_value = _resp(200, {'status': 'success'})
         self.client.update_fob_permissions(9, [(1, True), (2, False)], controller_url=CTRL)
@@ -89,7 +89,7 @@ class TestApiClient(unittest.TestCase):
         self.client.update_fob_permissions(9, {'3': 1})
         self.assertEqual(mock_put.call_args.kwargs['json']['permissions'], [[3, True]])
 
-    @patch('HOA_OS_Application.lib.api_client.requests.get')
+    @patch('HOA_OS_Application.archive.api_client.requests.get')
     def test_get_permissions_record(self, mock_get):
         rows = [[9, 55, 'Door 01', 'Allow']]
         mock_get.return_value = _resp(200, {'status': 'success', 'live_permissions': rows})
@@ -97,12 +97,12 @@ class TestApiClient(unittest.TestCase):
         mock_get.assert_called_once_with(f"{BASE}/api/fob/permissions",
                                          params={'controller_url': CTRL, 'fob_id': 55}, timeout=3)
 
-    @patch('HOA_OS_Application.lib.api_client.requests.get')
+    @patch('HOA_OS_Application.archive.api_client.requests.get')
     def test_get_permissions_record_error_returns_none(self, mock_get):
         mock_get.return_value = _resp(500)
         self.assertIsNone(self.client.get_permissions_record(55))
 
-    @patch('HOA_OS_Application.lib.api_client.requests.get')
+    @patch('HOA_OS_Application.archive.api_client.requests.get')
     def test_get_controller_fobs_paginates(self, mock_get):
         mock_get.side_effect = [
             _resp(200, {'fobs': [{'record_id': 1, 'fob_id': 10}], 'has_more': True, 'next_cursor': 2}),
@@ -112,13 +112,13 @@ class TestApiClient(unittest.TestCase):
         self.assertEqual([f['fob_id'] for f in fobs], [10, 20])
         self.assertEqual(mock_get.call_args_list[1].kwargs['params'], {'controller_url': CTRL, 'cursor': 2})
 
-    @patch('HOA_OS_Application.lib.api_client.requests.get')
+    @patch('HOA_OS_Application.archive.api_client.requests.get')
     def test_get_controller_fobs_error_raises(self, mock_get):
         mock_get.return_value = _resp(502, text='bad gateway')
         with self.assertRaises(ExternalSystemError):
             self.client.get_controller_fobs(controller_url=CTRL)
 
-    @patch('HOA_OS_Application.lib.api_client.requests.post')
+    @patch('HOA_OS_Application.archive.api_client.requests.post')
     def test_unlock_door(self, mock_post):
         mock_post.return_value = _resp(200, {'status': 'success'})
         self.assertTrue(self.client.unlock_door(2, door_desc='Pool Gate', controller_url=CTRL))
@@ -126,7 +126,7 @@ class TestApiClient(unittest.TestCase):
                                           json={'door_num': 2, 'door_desc': 'Pool Gate', 'controller_url': CTRL},
                                           timeout=3)
 
-    @patch('HOA_OS_Application.lib.api_client.requests.post')
+    @patch('HOA_OS_Application.archive.api_client.requests.post')
     def test_unlock_door_failure(self, mock_post):
         mock_post.return_value = _resp(404, {'status': 'error'})
         self.assertFalse(self.client.unlock_door(2, controller_url=CTRL))

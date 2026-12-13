@@ -2,8 +2,8 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-from HOA_OS_Application.edge_api import app as edge_app
-from HOA_OS_Application.lib.edge_client import unlock_door
+from HOA_OS_Application.edge.edge_api import app as edge_app
+from HOA_OS_Application.web_app.edge_client import unlock_door
 
 
 class TestEdgeUnlockApi(unittest.TestCase):
@@ -11,9 +11,9 @@ class TestEdgeUnlockApi(unittest.TestCase):
         edge_app.config["TESTING"] = True
         self.client = edge_app.test_client()
 
-    @patch("HOA_OS_Application.edge_api.uhppoted_unlock", return_value=True)
-    @patch("HOA_OS_Application.edge_api.load_config")
-    @patch("HOA_OS_Application.edge_api.connect")
+    @patch("HOA_OS_Application.edge.edge_api.uhppoted_unlock", return_value=True)
+    @patch("HOA_OS_Application.edge.edge_api.load_config")
+    @patch("HOA_OS_Application.edge.edge_api.connect")
     def test_authenticated_unlock_validates_door_then_calls_uhppoted(
         self, mock_connect, mock_load_config, mock_unlock
     ):
@@ -34,9 +34,9 @@ class TestEdgeUnlockApi(unittest.TestCase):
         self.assertEqual(response.get_json(), {"opened": True})
         mock_unlock.assert_called_once_with(405419896, 2)
 
-    @patch("HOA_OS_Application.edge_api.uhppoted_unlock", return_value=True)
-    @patch("HOA_OS_Application.edge_api.load_config")
-    @patch("HOA_OS_Application.edge_api.connect")
+    @patch("HOA_OS_Application.edge.edge_api.uhppoted_unlock", return_value=True)
+    @patch("HOA_OS_Application.edge.edge_api.load_config")
+    @patch("HOA_OS_Application.edge.edge_api.connect")
     def test_unlock_resolves_serial_and_ip_from_door_table(
         self, mock_connect, mock_load_config, mock_unlock
     ):
@@ -56,9 +56,9 @@ class TestEdgeUnlockApi(unittest.TestCase):
         self.assertEqual(response.get_json(), {"opened": True})
         mock_unlock.assert_called_once_with(405419896, 1, controller_ip="192.168.1.5:60000")
 
-    @patch("HOA_OS_Application.edge_api.uhppoted_unlock", return_value=True)
-    @patch("HOA_OS_Application.edge_api.load_config")
-    @patch("HOA_OS_Application.edge_api.connect")
+    @patch("HOA_OS_Application.edge.edge_api.uhppoted_unlock", return_value=True)
+    @patch("HOA_OS_Application.edge.edge_api.load_config")
+    @patch("HOA_OS_Application.edge.edge_api.connect")
     def test_unauthenticated_unlock_when_token_not_configured(
         self, mock_connect, mock_load_config, mock_unlock
     ):
@@ -78,8 +78,8 @@ class TestEdgeUnlockApi(unittest.TestCase):
         self.assertEqual(response.get_json(), {"opened": True})
         mock_unlock.assert_called_once_with(405419896, 2)
 
-    @patch("HOA_OS_Application.edge_api.connect")
-    @patch("HOA_OS_Application.edge_api.uhppoted_unlock")
+    @patch("HOA_OS_Application.edge.edge_api.connect")
+    @patch("HOA_OS_Application.edge.edge_api.uhppoted_unlock")
     def test_invalid_token_is_rejected_before_database_or_hardware(self, mock_unlock, mock_connect):
         with patch.dict(os.environ, {"EDGE_UNLOCK_TOKEN": "site-secret"}):
             response = self.client.post(
@@ -92,9 +92,9 @@ class TestEdgeUnlockApi(unittest.TestCase):
         mock_connect.assert_not_called()
         mock_unlock.assert_not_called()
 
-    @patch("HOA_OS_Application.edge_api.uhppoted_unlock")
-    @patch("HOA_OS_Application.edge_api.load_config")
-    @patch("HOA_OS_Application.edge_api.connect")
+    @patch("HOA_OS_Application.edge.edge_api.uhppoted_unlock")
+    @patch("HOA_OS_Application.edge.edge_api.load_config")
+    @patch("HOA_OS_Application.edge.edge_api.connect")
     def test_unknown_controller_door_pair_is_rejected(self, mock_connect, mock_load_config, mock_unlock):
         mock_load_config.return_value = {
             "settings": {"postgres_connect_string": "postgresql://db"}
@@ -112,7 +112,7 @@ class TestEdgeUnlockApi(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
         mock_unlock.assert_not_called()
 
-    @patch("HOA_OS_Application.edge_api.uhppoted_unlock")
+    @patch("HOA_OS_Application.edge.edge_api.uhppoted_unlock")
     def test_invalid_door_number_is_rejected(self, mock_unlock):
         with patch.dict(os.environ, {"EDGE_UNLOCK_TOKEN": "site-secret"}):
             response = self.client.post(
@@ -126,7 +126,7 @@ class TestEdgeUnlockApi(unittest.TestCase):
 
 
 class TestEdgeUnlockClient(unittest.TestCase):
-    @patch("HOA_OS_Application.lib.edge_client.requests.post")
+    @patch("HOA_OS_Application.web_app.edge_client.requests.post")
     def test_client_posts_to_edge_endpoint_with_bearer_token(self, mock_post):
         mock_response = MagicMock(status_code=200)
         mock_response.json.return_value = {"opened": True}
@@ -145,7 +145,7 @@ class TestEdgeUnlockClient(unittest.TestCase):
             timeout=5.0,
         )
 
-    @patch("HOA_OS_Application.lib.edge_client.requests.post")
+    @patch("HOA_OS_Application.web_app.edge_client.requests.post")
     def test_client_posts_without_auth_header_when_token_not_set(self, mock_post):
         mock_response = MagicMock(status_code=200)
         mock_response.json.return_value = {"opened": True}

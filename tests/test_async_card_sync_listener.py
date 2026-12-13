@@ -10,7 +10,7 @@ if "psycopg" not in sys.modules:
     psycopg_stub.AsyncConnection = MagicMock
     sys.modules["psycopg"] = psycopg_stub
 
-from HOA_OS_Application.async_card_sync_listener import process_outbox_queue
+from HOA_OS_Application.edge.async_card_sync_listener import process_outbox_queue
 
 
 class TestAsyncCardSyncListener(unittest.TestCase):

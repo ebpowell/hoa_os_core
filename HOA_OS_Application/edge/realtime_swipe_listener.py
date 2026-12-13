@@ -26,8 +26,8 @@ except ImportError:
     sql = None
 from uhppoted import uhppote
 
-from HOA_OS_Application.lib.utils import load_config, log_error, log_info, log_warning
-from HOA_OS_Application.double_swipe_lock import DoubleSwipeLock
+from HOA_OS_Application.shared.utils import load_config, log_error, log_info, log_warning
+from HOA_OS_Application.edge.double_swipe_lock import DoubleSwipeLock
 
 
 class SwipeListener:

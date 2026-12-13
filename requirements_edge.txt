@@ -1,11 +1,8 @@
-requests
 psycopg2-binary
 psycopg[binary]
 PyYAML
 Flask
 waitress
-pyOpenSSL
-cryptography
 uhppoted
 httpx
 pydantic

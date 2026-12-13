@@ -13,27 +13,50 @@ RUN git clone --depth 1 ${UHPPOTED_REST_VERSION:+--branch ${UHPPOTED_REST_VERSIO
     && mkdir -p /build/bin \
     && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
        go build -v -ldflags="-w -s" -o /build/bin/uhppoted-rest ./cmd/uhppoted-rest
-# Stage 2: Final Edge Python Runtime Environment
+
+# Stage 2: Build Python edge dependencies and package
+FROM python:3.12-slim AS py-builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOA_OS_BUILD_TARGET=edge
+
+WORKDIR /app
+
+# Install only edge Python dependencies (prefer pre-built wheels)
+COPY requirements_edge.txt /app/requirements_edge.txt
+RUN pip install --no-cache-dir --prefer-binary -r /app/requirements_edge.txt
+
+# Copy only shared and edge packages (no web_app, GCal_Integration, or archive code)
+COPY HOA_OS_Application/__init__.py /app/HOA_OS_Application/__init__.py
+COPY HOA_OS_Application/shared /app/HOA_OS_Application/shared
+COPY HOA_OS_Application/edge /app/HOA_OS_Application/edge
+COPY setup.py /app/setup.py
+
+# Install edge-only package into site-packages
+RUN pip install --no-cache-dir --no-deps .
+
+# Stage 3: Final Minimal Edge Python Runtime Environment
 FROM python:3.12-slim
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     APP_ROLE=edge
+
 WORKDIR /app
-# Install system dependencies
+
+# Install minimal runtime system dependencies (no compilers)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
     ca-certificates \
     tzdata \
-    && rm -rf /var/lib/apt/lists/*
-# Copy edge requirements and install Python packages
-COPY requirements_edge.txt /app/requirements_edge.txt
-RUN pip install --no-cache-dir --prefer-binary -r /app/requirements_edge.txt
-# Copy application codebase
-COPY HOA_OS_Application /app/HOA_OS_Application
-COPY setup.py /app/setup.py
-# Install application package`
-RUN pip install --no-cache-dir .
-RUN mkdir -p /app/config /app/log
-# Copy cross-compiled Go binary from builder stage
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app/config /app/log
+
+# Copy installed Python packages and console scripts from py-builder
+COPY --from=py-builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
+COPY --from=py-builder /usr/local/bin /usr/local/bin
+
+# Copy cross-compiled Go binary from go-builder stage
 COPY --from=go-builder /build/bin/uhppoted-rest /usr/local/bin/uhppoted-rest
-CMD ["python", "-m", "HOA_OS_Application.edge_runner"]
+
+CMD ["hoa_os_edge"]

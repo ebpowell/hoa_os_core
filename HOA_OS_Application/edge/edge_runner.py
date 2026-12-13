@@ -16,10 +16,10 @@ import sys
 import threading
 from waitress.server import create_server
 
-from HOA_OS_Application.lib.utils import log_info, log_error
-from HOA_OS_Application.watcher import Watcher
-from HOA_OS_Application.realtime_swipe_listener import SwipeListener
-from HOA_OS_Application.edge_api import app as edge_flask_app
+from HOA_OS_Application.shared.utils import log_info, log_error
+from HOA_OS_Application.edge.watcher import Watcher
+from HOA_OS_Application.edge.realtime_swipe_listener import SwipeListener
+from HOA_OS_Application.edge.edge_api import app as edge_flask_app
 
 
 class EdgeSupervisor:

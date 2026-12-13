@@ -7,8 +7,8 @@ try:
 except ImportError:
     connect = None
 
-from HOA_OS_Application.lib.utils import load_config, log_error
-from HOA_OS_Application.watcher import unlock_door as uhppoted_unlock
+from HOA_OS_Application.shared.utils import load_config, log_error
+from HOA_OS_Application.edge.watcher import unlock_door as uhppoted_unlock
 
 
 app = Flask(__name__)

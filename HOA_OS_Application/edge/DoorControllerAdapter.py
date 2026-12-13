@@ -14,12 +14,12 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from uhppoted.structs import FirstCard, Weekdays, DoorMode
-from HOA_OS_Application.lib.base import (
+from HOA_OS_Application.edge.base import (
     BaseDoorControllerProvider,
     DoorAccessCard,
     create_uhppote_client,
 )
-from HOA_OS_Application.lib.utils import log_warning
+from HOA_OS_Application.shared.utils import log_warning
 
 
 class UhppoteRestProvider(BaseDoorControllerProvider):

@@ -12,8 +12,8 @@ import psycopg2
 from psycopg2.extras import Json
 import urllib.parse
 
-from HOA_OS_Application.lib.utils import load_config, log_info, log_error
-from HOA_OS_Application.lib.api_client import ApiClient
+from HOA_OS_Application.shared.utils import load_config, log_info, log_error
+from HOA_OS_Application.archive.api_client import ApiClient
 
 def ensure_metrics_table_exists(cur):
     """Ensure the controller_metrics table exists in the database."""

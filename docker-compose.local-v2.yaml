@@ -94,7 +94,7 @@ services:
       - ./config:/app/config:ro
       - ./init:/app/init:ro
       - ./SQL:/app/SQL:ro
-    command: ["python", "-m", "HOA_OS_Application.edge_runner"]
+    command: ["python", "-m", "HOA_OS_Application.edge.edge_runner"]
 
   watchtower:
       image: nickfedor/watchtower:latest

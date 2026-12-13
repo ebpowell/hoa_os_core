@@ -13,8 +13,8 @@ import json
 import argparse
 import logging
 from GCal_Integration.gcal_sync import GoogleCalendarSync, GOOGLE_API_AVAILABLE
-from HOA_OS_Application.lib.db_manager import FobDatabaseManager
-from HOA_OS_Application.lib.utils import load_config
+from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
+from HOA_OS_Application.shared.utils import load_config
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 

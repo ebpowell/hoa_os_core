@@ -7,7 +7,7 @@ from HOA_OS_Application.archive.update_access_v2 import (
     start_thread_safe_scheduler,
     main
 )
-from HOA_OS_Application.lib.api_client import ApiClient
+from HOA_OS_Application.archive.api_client import ApiClient
 
 
 @unittest.skip("Archived legacy BeSeen/ApiClient update_access_v2 module; superseded by native UHPPOTE watcher.py")

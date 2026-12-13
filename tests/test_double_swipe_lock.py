@@ -4,8 +4,8 @@ import unittest
 from datetime import datetime
 from unittest.mock import MagicMock, patch, call
 
-from HOA_OS_Application.double_swipe_lock import DoubleSwipeLock
-from HOA_OS_Application.realtime_swipe_listener import SwipeListener
+from HOA_OS_Application.edge.double_swipe_lock import DoubleSwipeLock
+from HOA_OS_Application.edge.realtime_swipe_listener import SwipeListener
 
 
 class TestDoubleSwipeLock(unittest.TestCase):
@@ -156,7 +156,7 @@ class TestDoubleSwipeLock(unittest.TestCase):
             delay=3,
         )
 
-    @patch("HOA_OS_Application.double_swipe_lock.connect")
+    @patch("HOA_OS_Application.edge.double_swipe_lock.connect")
     def test_record_audit_inserts_row_in_audit_logs(self, mock_connect):
         conn = mock_connect.return_value.__enter__.return_value
         cursor = conn.cursor.return_value.__enter__.return_value
@@ -174,7 +174,7 @@ class TestDoubleSwipeLock(unittest.TestCase):
         self.assertEqual("Manager Early Close Lock", insert_args[1])
         self.assertIn("Reset door 1 on controller 405419896", insert_args[2])
 
-    @patch("HOA_OS_Application.realtime_swipe_listener.connect")
+    @patch("HOA_OS_Application.edge.realtime_swipe_listener.connect")
     def test_integration_swipe_listener_triggers_double_swipe_lock(self, mock_connect):
         listener = SwipeListener()
         listener.double_swipe_lock = self.handler
@@ -197,7 +197,7 @@ class TestDoubleSwipeLock(unittest.TestCase):
             timestamp=datetime(2026, 11, 14, 18, 0, 0),
         )
 
-    @patch("HOA_OS_Application.double_swipe_lock.connect")
+    @patch("HOA_OS_Application.edge.double_swipe_lock.connect")
     def test_is_authorized_card_queries_valid_sql_and_escapes_percent(self, mock_connect):
         conn = mock_connect.return_value.__enter__.return_value
         cursor = conn.cursor.return_value.__enter__.return_value
@@ -214,7 +214,7 @@ class TestDoubleSwipeLock(unittest.TestCase):
             self.assertNotIn("kf.active", formatted)
             self.assertNotIn("g.group_name", formatted)
 
-    @patch("HOA_OS_Application.double_swipe_lock.connect")
+    @patch("HOA_OS_Application.edge.double_swipe_lock.connect")
     def test_is_authorized_card_fails_closed_on_db_error(self, mock_connect):
         mock_connect.side_effect = RuntimeError("DB unreachable")
 

@@ -10,7 +10,7 @@ except ImportError:
     sys.modules['psycopg2.extras'] = MagicMock()
 
 from HOA_OS_Application.web_app.app import app
-from HOA_OS_Application.lib.db_manager import FobDatabaseManager
+from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
 
 class TestReservations(unittest.TestCase):
 
@@ -312,9 +312,9 @@ class TestReservations(unittest.TestCase):
         self.assertIn(b"scheduled successfully", response.data)
         self.assertIn(b"AC Maintenance", response.data)
 
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._get_connection')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._get_connection')
     def test_add_early_setup_previous_day_reservation(self, mock_get_conn):
-        from HOA_OS_Application.lib.db_manager import FobDatabaseManager
+        from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
         db_mgr = FobDatabaseManager('postgresql://db')
         
         mock_conn = MagicMock()
@@ -346,10 +346,10 @@ class TestReservations(unittest.TestCase):
             self.assertEqual(insert_call_args[2], '18:00:00')
             self.assertEqual(insert_call_args[3], '23:00:00')
 
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._get_connection')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._get_connection')
     def test_add_reservation_rejects_duplicate_owner_block_on_date(self, mock_get_conn):
         import datetime
-        from HOA_OS_Application.lib.db_manager import FobDatabaseManager
+        from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
         db_mgr = FobDatabaseManager('postgresql://db')
 
         mock_conn = MagicMock()
@@ -807,7 +807,7 @@ class TestMaintenanceActivity(unittest.TestCase):
         # Verify payment, deposit, agreement show N/A for maintenance
         self.assertIn(b'N/A', response.data)
 
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._get_connection')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._get_connection')
     def test_list_audit_logs_limit_15(self, mock_get_conn):
         mock_conn = MagicMock()
         mock_cur = MagicMock()
@@ -825,7 +825,7 @@ class TestMaintenanceActivity(unittest.TestCase):
         self.assertIn('LIMIT %s', executed_query)
         self.assertEqual(params, (15,))
 
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._get_connection')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._get_connection')
     def test_list_reservations_future_only_by_default(self, mock_get_conn):
         mock_conn = MagicMock()
         mock_cur = MagicMock()
@@ -840,7 +840,7 @@ class TestMaintenanceActivity(unittest.TestCase):
         executed_query = mock_cur.execute.call_args[0][0]
         self.assertIn('WHERE r.reservation_date >= CURRENT_DATE', executed_query)
 
-    @patch('HOA_OS_Application.lib.db_manager.FobDatabaseManager._get_connection')
+    @patch('HOA_OS_Application.web_app.db_manager.FobDatabaseManager._get_connection')
     def test_list_reservations_all_when_future_only_false(self, mock_get_conn):
         mock_conn = MagicMock()
         mock_cur = MagicMock()

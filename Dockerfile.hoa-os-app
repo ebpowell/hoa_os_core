@@ -1,38 +1,40 @@
 # Stage 1: Builder
 FROM python:3.12-slim AS builder
 
-# Install system build dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    cmake \
-    && rm -rf /var/lib/apt/lists/*
-
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    HOA_OS_BUILD_TARGET=web
 
 WORKDIR /app
 
-# Copy requirements and install Python dependencies
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && \
-    rm -rf /root/.cache/pip
+# Install only web/cloud Python dependencies (prefer pre-built wheels)
+COPY requirements_web.txt /app/requirements_web.txt
+RUN pip install --no-cache-dir --prefer-binary -r /app/requirements_web.txt
 
-# Copy application packages and setup configuration
-COPY HOA_OS_Application /app/HOA_OS_Application
+# Copy only shared, web_app, and GCal_Integration packages (no edge or archive code)
+COPY HOA_OS_Application/__init__.py /app/HOA_OS_Application/__init__.py
+COPY HOA_OS_Application/shared /app/HOA_OS_Application/shared
+COPY HOA_OS_Application/web_app /app/HOA_OS_Application/web_app
 COPY GCal_Integration /app/GCal_Integration
 COPY setup.py /app/setup.py
 COPY MANIFEST.in /app/MANIFEST.in
 
-# Install package using setuptools
-RUN pip install --no-cache-dir .
+# Install web-only package into site-packages
+RUN pip install --no-cache-dir --no-deps .
 
-# Stage 2: Production Runtime
+# Stage 2: Minimal Production Runtime
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    APP_ROLE=web
 
 WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    tzdata \
+    && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user and application directories
 RUN adduser --system --group doorcontroller && \

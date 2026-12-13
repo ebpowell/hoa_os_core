@@ -3,15 +3,15 @@ import calendar
 import datetime
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, send_from_directory
-from HOA_OS_Application.lib.db_manager import FobDatabaseManager
-from HOA_OS_Application.lib.utils import (
+from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
+from HOA_OS_Application.shared.utils import (
     log_info,
     log_error,
     get_ssl_config,
     get_ssl_context,
     configure_app_security
 )
-from HOA_OS_Application.lib.edge_client import unlock_door
+from HOA_OS_Application.web_app.edge_client import unlock_door
 from HOA_OS_Application.web_app.role_config import (
     build_nav_context,
     get_role_config,
@@ -1570,7 +1570,7 @@ def ledger():
 
         try:
             dr_amount = float(dr_amount_str)
-            from HOA_OS_Application.lib.ledger_manager import Posting
+            from HOA_OS_Application.web_app.ledger_manager import Posting
             postings = [
                 Posting(dr_account, dr_amount),
                 Posting(cr_account, -dr_amount)
@@ -1596,7 +1596,7 @@ def ledger():
         account_filter = request.args.get('account')
         transactions = get_db_mgr().list_ledger_transactions(account_filter=account_filter)
         summary = get_db_mgr().get_ledger_financial_summary()
-        from HOA_OS_Application.lib.ledger_manager import DEFAULT_ACCOUNTS
+        from HOA_OS_Application.web_app.ledger_manager import DEFAULT_ACCOUNTS
         return render_template(
             'ledger.html',
             transactions=transactions,
@@ -1635,7 +1635,7 @@ def main(args=None):
     configure_app_security(app, ssl_enabled=(ssl_context is not None))
 
     try:
-        from HOA_OS_Application.lib.db_migrations import run_startup_migrations
+        from HOA_OS_Application.web_app.db_migrations import run_startup_migrations
         run_startup_migrations()
     except Exception as mig_err:
         log_info(f"Warning: Startup database migration check failed: {mig_err}")

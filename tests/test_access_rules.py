@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 from HOA_OS_Application.web_app.app import app
-from HOA_OS_Application.lib.db_manager import FobDatabaseManager
+from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
 
 class TestAccessRules(unittest.TestCase):
 
@@ -16,7 +16,7 @@ class TestAccessRules(unittest.TestCase):
             sess['username'] = username
             sess['role'] = role
 
-    @patch('HOA_OS_Application.lib.db_manager.psycopg2.connect')
+    @patch('HOA_OS_Application.web_app.db_manager.psycopg2.connect')
     def test_list_access_rules_db(self, mock_connect):
         mock_conn = MagicMock()
         mock_cur = MagicMock()
@@ -53,7 +53,7 @@ class TestAccessRules(unittest.TestCase):
         self.assertEqual(rules[0]['end_month'], 9)
         self.assertEqual(rules[0]['end_day'], 30)
 
-    @patch('HOA_OS_Application.lib.db_manager.psycopg2.connect')
+    @patch('HOA_OS_Application.web_app.db_manager.psycopg2.connect')
     def test_add_access_rule_db(self, mock_connect):
         mock_conn = MagicMock()
         mock_cur = MagicMock()
@@ -155,7 +155,7 @@ class TestAccessRules(unittest.TestCase):
         self.assertTrue(response.location.endswith('/access_rules'))
         mock_db.delete_access_rule.assert_called_once_with(50, username='admin')
 
-    @patch('HOA_OS_Application.lib.db_manager.psycopg2.connect')
+    @patch('HOA_OS_Application.web_app.db_manager.psycopg2.connect')
     def test_update_access_rule_times_db(self, mock_connect):
         mock_conn = MagicMock()
         mock_cur = MagicMock()

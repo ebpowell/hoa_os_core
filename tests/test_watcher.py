@@ -6,9 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from HOA_OS_Application.watcher import Watcher
-from HOA_OS_Application.lib.utils import load_config
-from HOA_OS_Application.lib.base import create_uhppote_client
+from HOA_OS_Application.edge.watcher import Watcher
+from HOA_OS_Application.shared.utils import load_config
+from HOA_OS_Application.edge.base import create_uhppote_client
 
 
 class TestRoleConfigLoading(unittest.TestCase):
@@ -62,7 +62,7 @@ class TestRoleConfigLoading(unittest.TestCase):
 
 
 class TestWatcherSync(unittest.TestCase):
-    @patch('HOA_OS_Application.lib.base.uhppote.Uhppote')
+    @patch('HOA_OS_Application.edge.base.uhppote.Uhppote')
     def test_uhppote_client_uses_yaml_network_settings(self, mock_client):
         with patch.dict('os.environ', {}, clear=True):
             create_uhppote_client({
@@ -77,7 +77,7 @@ class TestWatcherSync(unittest.TestCase):
             broadcast='192.168.1.255:60000',
         )
 
-    @patch('HOA_OS_Application.lib.base.uhppote.Uhppote')
+    @patch('HOA_OS_Application.edge.base.uhppote.Uhppote')
     def test_uhppote_environment_overrides_yaml_network_settings(self, mock_client):
         with patch.dict('os.environ', {
             'UHPPOTE_BIND': '192.168.1.21',
@@ -95,9 +95,9 @@ class TestWatcherSync(unittest.TestCase):
             broadcast='192.168.1.255:60001',
         )
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_sync_controllers_uses_controller_id_not_serial_number(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -116,9 +116,9 @@ class TestWatcherSync(unittest.TestCase):
 
         watcher.get_changes_since_last_sync.assert_awaited_once_with(controller_id=101)
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_get_changes_since_last_sync_filters_by_controller_id(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -150,9 +150,9 @@ class TestWatcherSync(unittest.TestCase):
         )
         watcher.update_synch_record.assert_called_once_with(101, 'card')
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_get_changes_since_last_sync_requires_live_verification(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -178,9 +178,9 @@ class TestWatcherSync(unittest.TestCase):
 
         watcher.update_synch_record.assert_not_called()
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_get_changes_since_last_sync_clears_synch_record_when_no_payloads(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -203,9 +203,9 @@ class TestWatcherSync(unittest.TestCase):
 
         watcher.update_synch_record.assert_called_once_with(101, 'door_firstcard')
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_get_pending_tier1_changes_orders_profiles_before_cards(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -232,9 +232,9 @@ class TestWatcherSync(unittest.TestCase):
             ['static_time_profile', 'event_time_profile', 'door_firstcard', 'card'],
         )
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_watcher_enables_autocommit_on_init_and_reconnect(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -258,9 +258,9 @@ class TestWatcherSync(unittest.TestCase):
 
 
 class TestWatcherTwoTierSync(unittest.TestCase):
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_tier2_syncs_event_door_and_card_and_logs_when_upcoming_events_exist(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -287,9 +287,9 @@ class TestWatcherTwoTierSync(unittest.TestCase):
         ])
         watcher.log_tier2_event_sync.assert_called_once_with(202)
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_tier2_skips_when_already_synced_today(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -312,9 +312,9 @@ class TestWatcherTwoTierSync(unittest.TestCase):
         watcher.sync_table_change.assert_not_called()
         watcher.log_tier2_event_sync.assert_not_called()
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_tier2_skips_when_no_upcoming_events_today(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -336,9 +336,9 @@ class TestWatcherTwoTierSync(unittest.TestCase):
         watcher.sync_table_change.assert_not_called()
         watcher.log_tier2_event_sync.assert_not_called()
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_tier2_exception_prevents_logging_sync(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -360,9 +360,9 @@ class TestWatcherTwoTierSync(unittest.TestCase):
 
         watcher.log_tier2_event_sync.assert_not_called()
 
-    @patch('HOA_OS_Application.watcher.UhppoteRestProvider')
-    @patch('HOA_OS_Application.watcher.connect')
-    @patch('HOA_OS_Application.watcher.load_config')
+    @patch('HOA_OS_Application.edge.watcher.UhppoteRestProvider')
+    @patch('HOA_OS_Application.edge.watcher.connect')
+    @patch('HOA_OS_Application.edge.watcher.load_config')
     def test_tier2_db_methods_query_and_insert(
         self, mock_load_config, mock_connect, mock_provider
     ):
@@ -411,7 +411,7 @@ class TestWatcherTwoTierSync(unittest.TestCase):
         self.assertIn("pushed_timestamp = CURRENT_TIMESTAMP", update_sql)
 
     def test_verify_door_firstcard_state_with_get_door_control_response(self):
-        from HOA_OS_Application.lib.DoorControllerAdapter import UhppoteRestProvider
+        from HOA_OS_Application.edge.DoorControllerAdapter import UhppoteRestProvider
         from uhppoted.structs import GetDoorControlResponse
 
         provider = UhppoteRestProvider.__new__(UhppoteRestProvider)
@@ -440,7 +440,7 @@ class TestWatcherTwoTierSync(unittest.TestCase):
         self.assertFalse(verified_fail)
 
     def test_prune_unlisted_cards_deletes_removed_fobs_only(self):
-        from HOA_OS_Application.lib.DoorControllerAdapter import UhppoteRestProvider
+        from HOA_OS_Application.edge.DoorControllerAdapter import UhppoteRestProvider
 
         provider = UhppoteRestProvider.__new__(UhppoteRestProvider)
         provider.uhppote_client = MagicMock()

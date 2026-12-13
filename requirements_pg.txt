@@ -1,7 +1,5 @@
-# requests
-# #requests.auth
-# requests.html
 psycopg2-binary
-PyYaml
-pyOpenSSL
-cryptography
+PyYAML
+Werkzeug
+google-api-python-client
+google-auth

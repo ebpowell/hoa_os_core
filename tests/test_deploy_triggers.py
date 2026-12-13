@@ -2,12 +2,12 @@ import unittest
 from unittest.mock import MagicMock, patch, mock_open
 import sys
 
-from HOA_OS_Application.deploy_triggers import deploy, get_sql_files, find_init_dir
+from HOA_OS_Application.web_app.deploy_triggers import deploy, get_sql_files, find_init_dir
 
 class TestDeployTriggers(unittest.TestCase):
 
-    @patch('HOA_OS_Application.deploy_triggers.os.path.isdir')
-    @patch('HOA_OS_Application.deploy_triggers.os.listdir')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.os.path.isdir')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.os.listdir')
     def test_get_sql_files_sorting(self, mock_listdir, mock_isdir):
         mock_isdir.return_value = True
         mock_listdir.return_value = [
@@ -23,10 +23,10 @@ class TestDeployTriggers(unittest.TestCase):
             "init/03_fob_sync_trigger.sql"
         ])
 
-    @patch('HOA_OS_Application.deploy_triggers.load_config')
-    @patch('HOA_OS_Application.deploy_triggers.psycopg2.connect')
-    @patch('HOA_OS_Application.deploy_triggers.find_init_dir')
-    @patch('HOA_OS_Application.deploy_triggers.get_sql_files')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.load_config')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.psycopg2.connect')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.find_init_dir')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.get_sql_files')
     @patch('builtins.open', new_callable=mock_open, read_data="CREATE TRIGGER test;")
     def test_deploy_success(self, mock_file, mock_get_sql_files, mock_find_init_dir, mock_connect, mock_load_config):
         # Configure mocks
@@ -61,7 +61,7 @@ class TestDeployTriggers(unittest.TestCase):
         mock_conn.commit.assert_called_once()
         mock_conn.close.assert_called_once()
 
-    @patch('HOA_OS_Application.deploy_triggers.load_config')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.load_config')
     def test_deploy_missing_conn_str(self, mock_load_config):
         mock_load_config.return_value = {
             'settings': {}
@@ -71,8 +71,8 @@ class TestDeployTriggers(unittest.TestCase):
             deploy()
         self.assertEqual(cm.exception.code, 1)
 
-    @patch('HOA_OS_Application.deploy_triggers.load_config')
-    @patch('HOA_OS_Application.deploy_triggers.find_init_dir')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.load_config')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.find_init_dir')
     def test_deploy_missing_sql_file(self, mock_find_init_dir, mock_load_config):
         mock_load_config.return_value = {
             'settings': {
@@ -85,10 +85,10 @@ class TestDeployTriggers(unittest.TestCase):
             deploy()
         self.assertEqual(cm.exception.code, 1)
 
-    @patch('HOA_OS_Application.deploy_triggers.load_config')
-    @patch('HOA_OS_Application.deploy_triggers.psycopg2.connect')
-    @patch('HOA_OS_Application.deploy_triggers.find_init_dir')
-    @patch('HOA_OS_Application.deploy_triggers.get_sql_files')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.load_config')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.psycopg2.connect')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.find_init_dir')
+    @patch('HOA_OS_Application.web_app.deploy_triggers.get_sql_files')
     @patch('builtins.open', new_callable=mock_open, read_data="CREATE TRIGGER test;")
     def test_deploy_db_error(self, mock_file, mock_get_sql_files, mock_find_init_dir, mock_connect, mock_load_config):
         mock_load_config.return_value = {

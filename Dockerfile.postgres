@@ -1,14 +1,21 @@
 FROM postgres:16-alpine
 RUN apk add --no-cache python3 py3-pip
 
-# Set working directory and copy requirements
-WORKDIR /app
-COPY requirements_pg.txt .
-RUN pip install --no-cache-dir -r requirements_pg.txt --break-system-packages
+ENV HOA_OS_BUILD_TARGET=postgres
 
-# Copy application packages and setup configuration
-COPY HOA_OS_Application /app/HOA_OS_Application
+# Set working directory and copy minimal postgres PL/Python requirements
+WORKDIR /app
+COPY requirements_pg.txt /app/requirements_pg.txt
+RUN pip install --no-cache-dir --prefer-binary -r /app/requirements_pg.txt --break-system-packages
+
+# Copy only the minimal modules needed by the PL/Python GCal trigger
+COPY HOA_OS_Application/__init__.py /app/HOA_OS_Application/__init__.py
+COPY HOA_OS_Application/shared /app/HOA_OS_Application/shared
+COPY HOA_OS_Application/web_app/__init__.py /app/HOA_OS_Application/web_app/__init__.py
+COPY HOA_OS_Application/web_app/db_manager.py /app/HOA_OS_Application/web_app/db_manager.py
+COPY HOA_OS_Application/web_app/ledger_manager.py /app/HOA_OS_Application/web_app/ledger_manager.py
+COPY HOA_OS_Application/web_app/deploy_triggers.py /app/HOA_OS_Application/web_app/deploy_triggers.py
 COPY GCal_Integration /app/GCal_Integration
 COPY setup.py /app/setup.py
 
-RUN pip install --no-cache-dir . --break-system-packages
+RUN pip install --no-cache-dir --no-deps . --break-system-packages

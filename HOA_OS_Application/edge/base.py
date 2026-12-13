@@ -11,7 +11,7 @@ except ImportError:
                 setattr(self, k, v)
 
 from uhppoted import uhppote
-from .utils import load_config
+from HOA_OS_Application.shared.utils import load_config
 
 
 

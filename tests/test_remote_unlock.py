@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import MagicMock, patch
 from HOA_OS_Application.web_app.app import app
-from HOA_OS_Application.lib.db_manager import FobDatabaseManager
-from HOA_OS_Application.watcher import unlock_door
+from HOA_OS_Application.web_app.db_manager import FobDatabaseManager
+from HOA_OS_Application.edge.watcher import unlock_door
 
 class TestRemoteDoorUnlock(unittest.TestCase):
 
@@ -17,7 +17,7 @@ class TestRemoteDoorUnlock(unittest.TestCase):
             sess['username'] = username
             sess['role'] = role
 
-    @patch('HOA_OS_Application.watcher.uhppote_client.open_door')
+    @patch('HOA_OS_Application.edge.watcher.uhppote_client.open_door')
     def test_watcher_unlock_door_uses_uhppoted_response(self, mock_open_door):
         mock_open_door.return_value = MagicMock(opened=True)
 
@@ -25,13 +25,13 @@ class TestRemoteDoorUnlock(unittest.TestCase):
 
         mock_open_door.assert_called_once_with(405419896, 1)
 
-    @patch('HOA_OS_Application.watcher.uhppote_client.open_door')
+    @patch('HOA_OS_Application.edge.watcher.uhppote_client.open_door')
     def test_watcher_unlock_door_returns_false_without_controller_success(self, mock_open_door):
         mock_open_door.return_value = None
 
         self.assertFalse(unlock_door(405419896, 1))
 
-    @patch('HOA_OS_Application.lib.db_manager.psycopg2.connect')
+    @patch('HOA_OS_Application.web_app.db_manager.psycopg2.connect')
     def test_get_door_details_db(self, mock_connect):
         mock_conn = MagicMock()
         mock_cur = MagicMock()

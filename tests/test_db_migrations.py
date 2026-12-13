@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from HOA_OS_Application.lib.db_migrations import (
+from HOA_OS_Application.web_app.db_migrations import (
     apply_migrations,
     compute_sha256,
     list_migration_files,
@@ -38,7 +38,7 @@ class TestDbMigrations(unittest.TestCase):
             ],
         )
 
-    @patch("HOA_OS_Application.lib.db_migrations.psycopg2")
+    @patch("HOA_OS_Application.web_app.db_migrations.psycopg2")
     def test_apply_migrations_applies_new_and_queues_uhppote_resync(self, mock_psycopg2):
         mock_conn = MagicMock()
         mock_cur = MagicMock()
@@ -70,7 +70,7 @@ class TestDbMigrations(unittest.TestCase):
         self.assertTrue(any("pg_advisory_unlock" in s for s in executed_sql))
         mock_conn.close.assert_called_once()
 
-    @patch("HOA_OS_Application.lib.db_migrations.psycopg2")
+    @patch("HOA_OS_Application.web_app.db_migrations.psycopg2")
     def test_apply_migrations_skips_unchanged_and_reapplies_modified(self, mock_psycopg2):
         mock_conn = MagicMock()
         mock_cur = MagicMock()
@@ -100,7 +100,7 @@ class TestDbMigrations(unittest.TestCase):
             ["09_create_reservation_tables.sql", "11_uhppoted_updates_triggers.sql"],
         )
 
-    @patch("HOA_OS_Application.lib.db_migrations.psycopg2")
+    @patch("HOA_OS_Application.web_app.db_migrations.psycopg2")
     def test_apply_migrations_rolls_back_on_error(self, mock_psycopg2):
         mock_conn = MagicMock()
         mock_cur = MagicMock()
@@ -123,7 +123,7 @@ class TestDbMigrations(unittest.TestCase):
         mock_conn.rollback.assert_called()
         mock_conn.close.assert_called_once()
 
-    @patch("HOA_OS_Application.lib.db_migrations.apply_migrations")
+    @patch("HOA_OS_Application.web_app.db_migrations.apply_migrations")
     def test_run_startup_migrations_respects_disable_env(self, mock_apply):
         with patch.dict(os.environ, {"AUTO_APPLY_MIGRATIONS": "false"}):
             result = run_startup_migrations()

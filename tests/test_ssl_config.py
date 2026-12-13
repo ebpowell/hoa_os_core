@@ -5,7 +5,7 @@ from unittest.mock import patch, MagicMock
 from flask import Flask
 
 from HOA_OS_Application.web_app.app import app
-from HOA_OS_Application.lib.utils import (
+from HOA_OS_Application.shared.utils import (
     get_ssl_config,
     get_ssl_context,
     configure_app_security
@@ -25,7 +25,7 @@ class TestSSLConfig(unittest.TestCase):
         for var in ['SSL_ENABLED', 'SSL_CERT', 'SSL_KEY', 'SSL_CERT_PATH', 'SSL_KEY_PATH', 'SSL_CERT_FILE', 'SSL_KEY_FILE']:
             os.environ.pop(var, None)
 
-        with patch('HOA_OS_Application.lib.utils.load_config', return_value={}):
+        with patch('HOA_OS_Application.shared.utils.load_config', return_value={}):
             cfg = get_ssl_config()
             self.assertFalse(cfg['enabled'])
             self.assertIsNone(cfg['cert'])
