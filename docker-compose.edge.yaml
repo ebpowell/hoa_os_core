@@ -1,0 +1,52 @@
+services:
+  uhppoted-rest:
+    image: ghcr.io/ebpowell/hoa_os/hoa-os-edge:latest
+    container_name: hoa-os-uhppoted-rest
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./config/uhppoted-rest:/usr/local/etc/uhppoted:ro
+    entrypoint: ["/usr/local/bin/uhppoted-rest"]
+    command: ["--console"]
+
+  edge-sync:
+    build:
+      context: .
+      dockerfile: Dockerfile.edge
+    image: ghcr.io/ebpowell/hoa_os/hoa-os-edge:latest
+    container_name: hoa-os-edge
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - uhppoted-rest
+    environment:
+      TZ: America/New_York
+      CONTROLLER_TIMEZONE: ${CONTROLLER_TIMEZONE:-America/New_York}
+      APP_ROLE: edge
+      APP_CONFIG_DIR: /app/config
+      APP_CONFIG_FILE: edge.yaml
+      HOA_OS_MODE: edge
+      WATCHER_POLL_INTERVAL: ${WATCHER_POLL_INTERVAL:-3600}
+      EDGE_UNLOCK_TOKEN: ${EDGE_UNLOCK_TOKEN:-}
+      EDGE_API_BIND: ${EDGE_API_BIND:-0.0.0.0}
+      EDGE_API_PORT: ${EDGE_API_PORT:-5001}
+      UHPPOTE_BIND: ${UHPPOTE_BIND:-0.0.0.0}
+      UHPPOTE_BROADCAST: ${UHPPOTE_BROADCAST:-255.255.255.255:60000}
+      UHPPOTE_LISTEN: ${UHPPOTE_LISTEN:-0.0.0.0:60001}
+      LISTEN_HOST: ${LISTEN_HOST:-}
+    volumes:
+      - ./config:/app/config:ro
+    command: ["python", "-m", "HOA_OS_Application.edge_runner"]
+
+  watchtower:
+    image: nickfedor/watchtower:latest
+    container_name: hoa-os-watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_POLL_INTERVAL: "300"
+    command:
+      - hoa-os-edge
+      - hoa-os-uhppoted-rest

@@ -1,0 +1,113 @@
+services:
+  postgres:
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
+    image: ghcr.io/ebpowell/hoa_os/postgres:latest
+    container_name: hoa-os-postgres
+    restart: unless-stopped
+    environment:
+      TZ: America/New_York
+      PGTZ: America/New_York
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_CONFIG_DIR: /app/config
+      HOA_OS_MODE: cloud
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d/
+      - ./config:/app/config:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  hoa-os-web:
+    build:
+      context: .
+      dockerfile: Dockerfile.hoa-os-app
+    image: ghcr.io/ebpowell/hoa_os/hoa-os-app:latest
+    container_name: hoa-os-web
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      TZ: America/New_York
+      APP_CONFIG_DIR: /app/config
+      APP_CONFIG_FILE: webapp.yaml
+      HOA_OS_MODE: cloud
+      EDGE_UNLOCK_URL: ${EDGE_UNLOCK_URL:-http://host.docker.internal:5001/}
+      EDGE_UNLOCK_TOKEN: ${EDGE_UNLOCK_TOKEN:-test-shared-secret}
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./config:/app/config:ro
+      - ./init:/app/init:ro
+      - ./SQL:/app/SQL:ro
+    command: ["hoa_os_web"]
+
+  uhppoted-rest:
+    image: ghcr.io/ebpowell/hoa_os/hoa-os-edge:latest
+    container_name: hoa-os-uhppoted-rest
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./config/uhppoted-rest:/usr/local/etc/uhppoted:ro
+    entrypoint: ["/usr/local/bin/uhppoted-rest"]
+    command: ["--console"]
+
+  edge-sync:
+    build:
+      context: .
+      dockerfile: Dockerfile.edge
+    image: ghcr.io/ebpowell/hoa_os/hoa-os-edge:latest
+    container_name: hoa-os-edge
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      postgres:
+        condition: service_healthy
+      uhppoted-rest:
+        condition: service_started
+    environment:
+      TZ: America/New_York
+      CONTROLLER_TIMEZONE: ${CONTROLLER_TIMEZONE:-America/New_York}
+      APP_ROLE: edge
+      APP_CONFIG_DIR: /app/config
+      APP_CONFIG_FILE: edge.yaml
+      HOA_OS_MODE: edge
+      WATCHER_POLL_INTERVAL: ${WATCHER_POLL_INTERVAL:-3600}
+      EDGE_UNLOCK_TOKEN: ${EDGE_UNLOCK_TOKEN:-}
+      EDGE_API_BIND: ${EDGE_API_BIND:-127.0.0.1}
+      EDGE_API_PORT: ${EDGE_API_PORT:-5001}
+      UHPPOTE_BIND: ${UHPPOTE_BIND:-0.0.0.0}
+      UHPPOTE_BROADCAST: ${UHPPOTE_BROADCAST:-255.255.255.255:60000}
+      UHPPOTE_LISTEN: ${UHPPOTE_LISTEN:-0.0.0.0:60001}
+    volumes:
+      - ./config:/app/config:ro
+      - ./init:/app/init:ro
+      - ./SQL:/app/SQL:ro
+    command: ["python", "-m", "HOA_OS_Application.edge_runner"]
+
+  watchtower:
+      image: nickfedor/watchtower:latest
+      container_name: hoa-os-watchtower
+      restart: unless-stopped
+      volumes:
+        - /var/run/docker.sock:/var/run/docker.sock
+      environment:
+        WATCHTOWER_CLEANUP: "true"
+        WATCHTOWER_POLL_INTERVAL: "300"
+      command:
+        - hoa-os-edge
+        - hoa-os-uhppoted-rest
+
+volumes:
+  postgres_data:
