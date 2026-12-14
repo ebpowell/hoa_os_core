@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 
 try:
@@ -59,17 +60,30 @@ class FobDatabaseManager:
                     return {'username': username, 'role': user['role']}
         return None
 
-    def log_audit_action(self, cur, username, action, details=None):
+    def log_audit_action(self, cur, username, action, details=None,
+                         reservation_id=None, property_id=None, metadata=None):
         """
         Helper method to log an action to key_fobs.audit_logs.
         Accepts an active cursor to run within the calling transaction.
         """
         log_info(f"Audit Log: user={username}, action={action}, details={details}")
-        query = """
-            INSERT INTO key_fobs.audit_logs (username, action, details)
-            VALUES (%s, %s, %s);
-        """
-        cur.execute(query, (username, action, details))
+        if reservation_id is None and property_id is None and metadata is None:
+            query = """
+                INSERT INTO key_fobs.audit_logs (username, action, details)
+                VALUES (%s, %s, %s);
+            """
+            cur.execute(query, (username, action, details))
+        else:
+            metadata_json = json.dumps(metadata) if metadata is not None else None
+            query = """
+                INSERT INTO key_fobs.audit_logs
+                    (username, action, details, reservation_id, property_id, metadata)
+                VALUES (%s, %s, %s, %s, %s, %s::jsonb);
+            """
+            cur.execute(
+                query,
+                (username, action, details, reservation_id, property_id, metadata_json),
+            )
 
     def list_audit_logs(self, limit=15):
         """
@@ -197,6 +211,44 @@ class FobDatabaseManager:
                                         f"Revoked property '{address}' from group '{group_name}'")
                 conn.commit()
         return rowcount > 0
+
+    def get_property_keyfobs(self, property_id):
+        """
+        Return property metadata and all assigned keyfob IDs for a given property_id.
+        Returns None if the property does not exist.
+        """
+        log_info(f"Database: Fetching assigned keyfobs for property_id={property_id}")
+        prop_query = """
+            SELECT
+                p.property_id,
+                p.address,
+                TRIM(CONCAT(COALESCE(o.first_name, ''), ' ', COALESCE(o.last_name, ''))) AS owner_name
+            FROM key_fobs.properties p
+            LEFT JOIN key_fobs.owners o ON p.property_id = o.property_id
+            WHERE p.property_id = %s
+            LIMIT 1;
+        """
+        fob_query = """
+            SELECT fob_id
+            FROM key_fobs.keyfobs
+            WHERE property_id = %s
+            ORDER BY fob_id ASC;
+        """
+        with self._get_connection() as conn:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute(prop_query, (property_id,))
+                prop = cur.fetchone()
+                if not prop:
+                    return None
+                cur.execute(fob_query, (property_id,))
+                fob_rows = cur.fetchall() or []
+                keyfobids = [int(row['fob_id']) for row in fob_rows if row.get('fob_id') is not None]
+                return {
+                    'property_id': prop['property_id'],
+                    'address': prop['address'],
+                    'owner_name': prop.get('owner_name') or '',
+                    'keyfobids': keyfobids,
+                }
 
     def list_fobs(self, group_id=None):
         """
@@ -789,6 +841,7 @@ class FobDatabaseManager:
                 r.reservation_id, r.property_id, r.reservation_date, 
                 r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
                 COALESCE(r.fee, 15.00) AS fee, COALESCE(r.early_setup, FALSE) AS early_setup,
+                COALESCE(r.fobids_validated, FALSE) AS fobids_validated,
                 COALESCE(r.event_type, 'Private Event') AS event_type,
                 COALESCE(r.reschedule_required, FALSE) AS reschedule_required,
                 r.event_name, r.event_description,
@@ -868,6 +921,7 @@ class FobDatabaseManager:
                 r.reservation_id, r.property_id, r.reservation_date, 
                 r.from_time, r.to_time, r.payment_made, r.deposit_on_file, r.agreement_received,
                 COALESCE(r.fee, 15.00) AS fee, COALESCE(r.early_setup, FALSE) AS early_setup,
+                COALESCE(r.fobids_validated, FALSE) AS fobids_validated,
                 COALESCE(r.event_type, 'Private Event') AS event_type,
                 COALESCE(r.reschedule_required, FALSE) AS reschedule_required,
                 r.event_name, r.event_description,
@@ -959,7 +1013,8 @@ class FobDatabaseManager:
                         payment_made=False, deposit_on_file=False, agreement_received=False,
                         event_type='Private Event', user_role='ManagementCo',
                         event_name=None, event_description=None, username='system', door_id=None,
-                        vendor_name=None):
+                        vendor_name=None, fobids_validated=False, fob_acknowledgement=None,
+                        fob_validation_refused=False):
         """
         Add a new clubhouse reservation and logs to the user audit logs.
         Calculates pricing dynamically from fee configuration table or event type rules.
@@ -1173,19 +1228,20 @@ class FobDatabaseManager:
                         )
 
                 has_vendor_col = getattr(self, '_has_vendor_col', True)
+                validated_flag = bool(fobids_validated)
 
                 if has_vendor_col:
                     query = """
                         INSERT INTO key_fobs.clubhouse_reservations 
-                            (property_id, reservation_date, from_time, to_time, payment_made, deposit_on_file, agreement_received, fee, early_setup, event_type, reschedule_required, event_name, event_description, door_id, vendor_name)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, %s, %s, %s)
+                            (property_id, reservation_date, from_time, to_time, payment_made, deposit_on_file, agreement_received, fee, early_setup, event_type, reschedule_required, event_name, event_description, door_id, vendor_name, fobids_validated)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, %s, %s, %s, %s)
                         RETURNING reservation_id;
                     """
                 else:
                     query = """
                         INSERT INTO key_fobs.clubhouse_reservations 
-                            (property_id, reservation_date, from_time, to_time, payment_made, deposit_on_file, agreement_received, fee, early_setup, event_type, reschedule_required, event_name, event_description, door_id)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, %s, %s)
+                            (property_id, reservation_date, from_time, to_time, payment_made, deposit_on_file, agreement_received, fee, early_setup, event_type, reschedule_required, event_name, event_description, door_id, fobids_validated)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, %s, %s, %s)
                         RETURNING reservation_id;
                     """
 
@@ -1195,9 +1251,9 @@ class FobDatabaseManager:
                     from_time_val = f_t if f_t else None
                     to_time_val = t_t if t_t else None
                     if has_vendor_col:
-                        cur.execute(query, (property_id, reservation_date, from_time_val, to_time_val, payment_made, deposit_on_file, agreement_received, fee_per_block, early_setup, event_type, event_name, event_description, door_id, vendor_name))
+                        cur.execute(query, (property_id, reservation_date, from_time_val, to_time_val, payment_made, deposit_on_file, agreement_received, fee_per_block, early_setup, event_type, event_name, event_description, door_id, vendor_name, validated_flag))
                     else:
-                        cur.execute(query, (property_id, reservation_date, from_time_val, to_time_val, payment_made, deposit_on_file, agreement_received, fee_per_block, early_setup, event_type, event_name, event_description, door_id))
+                        cur.execute(query, (property_id, reservation_date, from_time_val, to_time_val, payment_made, deposit_on_file, agreement_received, fee_per_block, early_setup, event_type, event_name, event_description, door_id, validated_flag))
                     res_id = cur.fetchone()[0]
                     reservation_ids.append(res_id)
 
@@ -1206,6 +1262,74 @@ class FobDatabaseManager:
                 else:
                     details = f"Reserved clubhouse for '{address}' on {reservation_date} ({num_blocks} block(s), Fee: ${calc_fee:.2f}, Type: {event_type}, Name: {event_name})"
                 self.log_audit_action(cur, username, "Add Clubhouse Reservation", details)
+
+                if event_type == 'Private Event':
+                    primary_res_id = reservation_ids[0] if reservation_ids else None
+                    if validated_flag and fob_acknowledgement:
+                        ack_fobs = [int(f) for f in (fob_acknowledgement.get('keyfobids') or [])]
+                        ack_user = fob_acknowledgement.get('acknowledged_by') or username
+                        ack_ts = fob_acknowledgement.get('acknowledged_at_utc') or datetime.datetime.now(datetime.timezone.utc).isoformat()
+                        ack_details = (
+                            f"Private Event keyfob acknowledgement for '{address}' "
+                            f"(Reservation #{primary_res_id}, Property #{property_id}): "
+                            f"fobs={ack_fobs}, acknowledged_by={ack_user}"
+                        )
+                        ack_metadata = {
+                            'event_type': 'PRIVATE_EVENT_FOB_ACKNOWLEDGED',
+                            'reservation_id': primary_res_id,
+                            'reservation_ids': list(reservation_ids),
+                            'property_id': property_id,
+                            'address': address,
+                            'fobids_validated': True,
+                            'acknowledged': True,
+                            'fob_1_acknowledged': bool(fob_acknowledgement.get('fob_1_acknowledged', False)),
+                            'fob_2_acknowledged': bool(fob_acknowledgement.get('fob_2_acknowledged', False)),
+                            'keyfobids': ack_fobs,
+                            'acknowledged_by': ack_user,
+                            'acknowledged_at_utc': ack_ts,
+                        }
+                        self.log_audit_action(
+                            cur,
+                            ack_user,
+                            "PRIVATE_EVENT_FOB_ACKNOWLEDGED",
+                            details=ack_details,
+                            reservation_id=primary_res_id,
+                            property_id=property_id,
+                            metadata=ack_metadata,
+                        )
+                    elif fob_validation_refused and not validated_flag:
+                        refusal_ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                        refusal_warning = (
+                            "By not verifying the FobIDs, the scheduler assumes responsibility "
+                            "for a lock-out resulting from data errors on the event date"
+                        )
+                        refusal_details = (
+                            f"Private Event keyfob validation refused for '{address}' "
+                            f"(Reservation #{primary_res_id}, Property #{property_id}) by {username}. "
+                            f"Disclaimer accepted: {refusal_warning}"
+                        )
+                        refusal_metadata = {
+                            'event_type': 'PRIVATE_EVENT_FOB_VALIDATION_REFUSED',
+                            'reservation_id': primary_res_id,
+                            'reservation_ids': list(reservation_ids),
+                            'property_id': property_id,
+                            'address': address,
+                            'fobids_validated': False,
+                            'fob_validation_refused': True,
+                            'refused_by': username,
+                            'lockout_responsibility_accepted': True,
+                            'disclaimer_text': refusal_warning,
+                            'recorded_at_utc': refusal_ts,
+                        }
+                        self.log_audit_action(
+                            cur,
+                            username,
+                            "PRIVATE_EVENT_FOB_VALIDATION_REFUSED",
+                            details=refusal_details,
+                            reservation_id=primary_res_id,
+                            property_id=property_id,
+                            metadata=refusal_metadata,
+                        )
             conn.commit()
 
         res_id = reservation_ids[0] if reservation_ids else None
@@ -1285,6 +1409,101 @@ class FobDatabaseManager:
             conn.commit()
 
         return res_id
+
+    def update_reservation_fob_validation(self, reservation_id, fobids_validated, username='system',
+                                          fob_acknowledgement=None, fob_validation_refused=False):
+        """
+        Atomically update fobids_validated on an existing Private Event reservation and
+        record the corresponding PRIVATE_EVENT_FOB_ACKNOWLEDGED or
+        PRIVATE_EVENT_FOB_VALIDATION_REFUSED audit log row in the same transaction.
+        Returns True if the reservation was found and updated, False otherwise.
+        """
+        validated_flag = bool(fobids_validated)
+        with self._get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT r.property_id, p.address, COALESCE(r.event_type, 'Private Event')
+                    FROM key_fobs.clubhouse_reservations r
+                    JOIN key_fobs.properties p ON r.property_id = p.property_id
+                    WHERE r.reservation_id = %s;
+                """, (reservation_id,))
+                row = cur.fetchone()
+                if not row:
+                    return False
+
+                property_id, address, event_type = row[0], row[1], row[2]
+                cur.execute("""
+                    UPDATE key_fobs.clubhouse_reservations
+                    SET fobids_validated = %s, updated_at = CURRENT_TIMESTAMP
+                    WHERE reservation_id = %s;
+                """, (validated_flag, reservation_id))
+
+                if event_type == 'Private Event':
+                    if validated_flag and fob_acknowledgement:
+                        ack_fobs = [int(f) for f in (fob_acknowledgement.get('keyfobids') or [])]
+                        ack_user = fob_acknowledgement.get('acknowledged_by') or username
+                        ack_ts = fob_acknowledgement.get('acknowledged_at_utc') or datetime.datetime.now(datetime.timezone.utc).isoformat()
+                        ack_details = (
+                            f"Private Event keyfob acknowledgement for '{address}' "
+                            f"(Reservation #{reservation_id}, Property #{property_id}): "
+                            f"fobs={ack_fobs}, acknowledged_by={ack_user}"
+                        )
+                        ack_metadata = {
+                            'event_type': 'PRIVATE_EVENT_FOB_ACKNOWLEDGED',
+                            'reservation_id': reservation_id,
+                            'property_id': property_id,
+                            'address': address,
+                            'fobids_validated': True,
+                            'acknowledged': True,
+                            'fob_1_acknowledged': bool(fob_acknowledgement.get('fob_1_acknowledged', False)),
+                            'fob_2_acknowledged': bool(fob_acknowledgement.get('fob_2_acknowledged', False)),
+                            'keyfobids': ack_fobs,
+                            'acknowledged_by': ack_user,
+                            'acknowledged_at_utc': ack_ts,
+                        }
+                        self.log_audit_action(
+                            cur,
+                            ack_user,
+                            "PRIVATE_EVENT_FOB_ACKNOWLEDGED",
+                            details=ack_details,
+                            reservation_id=reservation_id,
+                            property_id=property_id,
+                            metadata=ack_metadata,
+                        )
+                    elif fob_validation_refused and not validated_flag:
+                        refusal_ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                        refusal_warning = (
+                            "By not verifying the FobIDs, the scheduler assumes responsibility "
+                            "for a lock-out resulting from data errors on the event date"
+                        )
+                        refusal_details = (
+                            f"Private Event keyfob validation refused for '{address}' "
+                            f"(Reservation #{reservation_id}, Property #{property_id}) by {username}. "
+                            f"Disclaimer accepted: {refusal_warning}"
+                        )
+                        refusal_metadata = {
+                            'event_type': 'PRIVATE_EVENT_FOB_VALIDATION_REFUSED',
+                            'reservation_id': reservation_id,
+                            'property_id': property_id,
+                            'address': address,
+                            'fobids_validated': False,
+                            'fob_validation_refused': True,
+                            'refused_by': username,
+                            'lockout_responsibility_accepted': True,
+                            'disclaimer_text': refusal_warning,
+                            'recorded_at_utc': refusal_ts,
+                        }
+                        self.log_audit_action(
+                            cur,
+                            username,
+                            "PRIVATE_EVENT_FOB_VALIDATION_REFUSED",
+                            details=refusal_details,
+                            reservation_id=reservation_id,
+                            property_id=property_id,
+                            metadata=refusal_metadata,
+                        )
+            conn.commit()
+        return True
 
     def delete_reservation(self, reservation_id, username='system'):
         """

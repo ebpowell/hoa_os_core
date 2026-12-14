@@ -77,24 +77,30 @@ class TestReservations(unittest.TestCase):
             'early_setup': 'on',
             'payment_made': 'on',
             'deposit_on_file': 'on',
-            'agreement_received': 'on'
+            'agreement_received': 'on',
+            'fobids_validated': 'true',
+            'fob_1_acknowledged': 'true',
+            'fob_2_acknowledged': 'true',
+            'acknowledged_fob_1': '1001',
+            'acknowledged_fob_2': '1002'
         })
         
         self.assertEqual(response.status_code, 302)
-        mock_db.add_reservation.assert_called_once_with(
-            property_id=10001,
-            reservation_date='2026-07-04',
-            from_time=None,
-            to_time=None,
-            blocks=['block1', 'block2'],
-            early_setup=True,
-            payment_made=True,
-            deposit_on_file=True,
-            agreement_received=True,
-            event_type='Private Event',
-            user_role='ManagementCo',
-            username='operator1'
-        )
+        mock_db.add_reservation.assert_called_once()
+        call_kwargs = mock_db.add_reservation.call_args.kwargs
+        self.assertEqual(call_kwargs['property_id'], 10001)
+        self.assertEqual(call_kwargs['reservation_date'], '2026-07-04')
+        self.assertEqual(call_kwargs['blocks'], ['block1', 'block2'])
+        self.assertTrue(call_kwargs['early_setup'])
+        self.assertTrue(call_kwargs['payment_made'])
+        self.assertTrue(call_kwargs['deposit_on_file'])
+        self.assertTrue(call_kwargs['agreement_received'])
+        self.assertEqual(call_kwargs['event_type'], 'Private Event')
+        self.assertEqual(call_kwargs['user_role'], 'ManagementCo')
+        self.assertEqual(call_kwargs['username'], 'operator1')
+        self.assertTrue(call_kwargs['fobids_validated'])
+        self.assertFalse(call_kwargs['fob_validation_refused'])
+        self.assertEqual(call_kwargs['fob_acknowledgement']['keyfobids'], [1001, 1002])
 
     @patch('HOA_OS_Application.web_app.app.get_db_mgr')
     def test_add_reservation_private_event_early_setup_surcharge(self, mock_get_db_mgr):
@@ -109,7 +115,12 @@ class TestReservations(unittest.TestCase):
             'reservation_date': '2026-07-04',
             'event_type': 'Private Event',
             'blocks': ['block1', 'block2'],
-            'early_setup': 'on'
+            'early_setup': 'on',
+            'fobids_validated': 'true',
+            'fob_1_acknowledged': 'true',
+            'fob_2_acknowledged': 'true',
+            'acknowledged_fob_1': '1001',
+            'acknowledged_fob_2': '1002'
         }, follow_redirects=True)
 
         self.assertEqual(response.status_code, 200)
@@ -209,7 +220,12 @@ class TestReservations(unittest.TestCase):
             'property_id': '10001',
             'reservation_date': '2026-08-01',
             'event_type': 'Private Event',
-            'blocks': ['block1']
+            'blocks': ['block1'],
+            'fobids_validated': 'true',
+            'fob_1_acknowledged': 'true',
+            'fob_2_acknowledged': 'true',
+            'acknowledged_fob_1': '1001',
+            'acknowledged_fob_2': '1002'
         }, follow_redirects=True)
 
         self.assertEqual(response.status_code, 200)
@@ -482,7 +498,12 @@ class TestReservations(unittest.TestCase):
             'property_id': '10001',
             'reservation_date': '2026-07-04',
             'blocks': ['block1'],
-            'early_setup': 'on'
+            'early_setup': 'on',
+            'fobids_validated': 'true',
+            'fob_1_acknowledged': 'true',
+            'fob_2_acknowledged': 'true',
+            'acknowledged_fob_1': '1001',
+            'acknowledged_fob_2': '1002'
         }, follow_redirects=True)
 
         self.assertEqual(response.status_code, 200)

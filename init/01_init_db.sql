@@ -133,6 +133,7 @@ CREATE TABLE key_fobs.clubhouse_reservations (
     agreement_received BOOLEAN NOT NULL DEFAULT FALSE,
     fee DECIMAL(10,2) DEFAULT 15.00,
     early_setup BOOLEAN NOT NULL DEFAULT FALSE,
+    fobids_validated BOOLEAN NOT NULL DEFAULT FALSE,
     event_type VARCHAR(50) DEFAULT 'Private Event',
     reschedule_required BOOLEAN DEFAULT FALSE,
     event_name VARCHAR(150),
