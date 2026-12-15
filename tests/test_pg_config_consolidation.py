@@ -3,6 +3,7 @@ Tests for consolidated PostgreSQL configuration via .env (PGHOST, PGPORT,
 PGDATABASE, PGUSER, PGPASSFILE) and .pgpass authentication.
 """
 import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from HOA_OS_Application.shared.utils import (
     build_postgres_dsn,
+    ensure_pgpass_ready,
     load_config,
     load_dotenv_file,
 )
@@ -101,6 +103,22 @@ class TestPostgresConfigConsolidation(unittest.TestCase):
                 cfg['settings']['postgres_connect_string'],
                 'host=pg.local port=5432 dbname=testdb user=testuser',
             )
+
+    def test_ensure_pgpass_ready_stages_0600_copy_when_group_readable(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            src = Path(tmpdir, '.pgpass')
+            src.write_text("192.168.51.250:5432:wntworth_db:wentworth_user:secret\n", encoding='utf-8')
+            os.chmod(src, 0o644)
+            with patch.dict(os.environ, {'PGPASSFILE': str(src)}, clear=True):
+                staged = ensure_pgpass_ready()
+                self.assertIsNotNone(staged)
+                self.assertNotEqual(staged, str(src))
+                self.assertEqual(os.environ['PGPASSFILE'], staged)
+                self.assertEqual(stat.S_IMODE(os.stat(staged).st_mode), 0o600)
+                self.assertEqual(
+                    Path(staged).read_text(encoding='utf-8'),
+                    "192.168.51.250:5432:wntworth_db:wentworth_user:secret\n",
+                )
 
     def test_repo_configs_and_ignores_have_no_hardcoded_db_passwords(self):
         for rel in ('.gitignore', '.dockerignore'):

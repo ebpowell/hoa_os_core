@@ -2,6 +2,8 @@
 import datetime
 import logging
 import os
+import stat
+import tempfile
 import webbrowser
 import sys
 import ipaddress
@@ -109,6 +111,55 @@ def load_dotenv_file(env_path=None):
     return chosen
 
 
+def ensure_pgpass_ready():
+    """
+    Ensure PGPASSFILE (when configured) exists, is readable, and satisfies libpq's
+    strict 0600 permission requirement.
+
+    In non-root Docker containers (e.g. USER doorcontroller), a bind-mounted host
+    .pgpass often has group/world read bits (0640/0644) so the container UID can
+    read it, which causes libpq to ignore the file. When that happens, stage a
+    private 0600 copy owned by the current UID in the temp directory and point
+    PGPASSFILE to it.
+    """
+    pgpass = os.getenv('PGPASSFILE', '').strip()
+    if not pgpass:
+        return None
+
+    if not os.path.isfile(pgpass):
+        log_warning(
+            f"PGPASSFILE '{pgpass}' does not exist. Create it from .pgpass.example "
+            f"(format: hostname:port:database:username:password) and run 'chmod 600 {pgpass}'."
+        )
+        return None
+
+    if not os.access(pgpass, os.R_OK):
+        log_warning(
+            f"PGPASSFILE '{pgpass}' is not readable by UID {os.getuid()}. "
+            f"Verify file ownership/permissions or mount it readable for this user."
+        )
+        return None
+
+    try:
+        mode = stat.S_IMODE(os.stat(pgpass).st_mode)
+        if mode & 0o077:
+            staged_path = os.path.join(tempfile.gettempdir(), f".pgpass_{os.getuid()}")
+            with open(pgpass, 'rb') as src:
+                data = src.read()
+            fd = os.open(staged_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.fchmod(fd, 0o600)
+                os.write(fd, data)
+            finally:
+                os.close(fd)
+            os.environ['PGPASSFILE'] = staged_path
+            return staged_path
+    except Exception as exc:
+        log_warning(f"Unable to prepare PGPASSFILE '{pgpass}': {exc}")
+
+    return pgpass
+
+
 def build_postgres_dsn(config=None, conn_str=None):
     """
     Resolve a PostgreSQL connection string (DSN) using consolidated .env + .pgpass
@@ -134,6 +185,7 @@ def build_postgres_dsn(config=None, conn_str=None):
     pg_user = os.getenv('PGUSER', '').strip()
 
     if pg_host or pg_db or pg_user:
+        ensure_pgpass_ready()
         parts = []
         if pg_host:
             parts.append(f"host={pg_host}")
