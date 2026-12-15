@@ -18,7 +18,13 @@ try:
 except ImportError:
     psycopg2 = None
 
-from HOA_OS_Application.shared.utils import load_config, log_error, log_info, log_warning
+from HOA_OS_Application.shared.utils import (
+    build_postgres_dsn,
+    load_config,
+    log_error,
+    log_info,
+    log_warning,
+)
 
 # Scripts skipped during live incremental migrations:
 # 01_init_db.sql is the initial bootstrap DDL for empty databases only.
@@ -68,14 +74,12 @@ def list_migration_files(init_dir: str) -> List[str]:
 
 
 def resolve_connect_string(conn_str: Optional[str] = None) -> Optional[str]:
-    """Resolve PostgreSQL connection string from explicit arg, DATABASE_URL, or config."""
-    if conn_str:
-        return conn_str
-    env_url = os.getenv("DATABASE_URL")
-    if env_url:
-        return env_url
+    """Resolve PostgreSQL DSN from explicit arg, DATABASE_URL, PG* env vars (.env + .pgpass), or config."""
+    dsn = build_postgres_dsn(config=None, conn_str=conn_str)
+    if dsn:
+        return dsn
     config = load_config() or {}
-    return config.get("settings", {}).get("postgres_connect_string")
+    return build_postgres_dsn(config=config)
 
 
 def _queue_uhppote_resync(cur) -> int:

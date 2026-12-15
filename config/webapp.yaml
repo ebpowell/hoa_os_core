@@ -3,7 +3,8 @@ environment: default
 version: 0.1.0
 settings:
   log_level: INFO
-  postgres_connect_string: {$POSTGRES_CONNECT_STRING}
+  # PostgreSQL connection metadata (PGHOST, PGPORT, PGDATABASE, PGUSER) is loaded from .env;
+  # authentication is handled securely via .pgpass (PGPASSFILE).
   api_server:
     host: wentworthhoa.ddns.net
     port: 5005

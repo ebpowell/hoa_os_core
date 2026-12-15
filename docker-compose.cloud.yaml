@@ -9,9 +9,9 @@ services:
     environment:
       TZ: America/New_York
       PGTZ: America/New_York
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${PGDATABASE}
+      POSTGRES_USER: ${PGUSER}
+      POSTGRES_PASSWORD_FILE: ${POSTGRES_PASSWORD_FILE:-}
       APP_CONFIG_DIR: /app/config
       HOA_OS_MODE: cloud
     ports:
@@ -21,7 +21,7 @@ services:
       - ./init:/docker-entrypoint-initdb.d/
       - ./config:/app/config:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${PGUSER} -d ${PGDATABASE}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -41,7 +41,11 @@ services:
       APP_CONFIG_DIR: /app/config
       APP_CONFIG_FILE: webapp.yaml
       HOA_OS_MODE: cloud
-      DATABASE_URL: ${DATABASE_URL}
+      PGHOST: ${PGHOST:-postgres}
+      PGPORT: ${PGPORT:-5432}
+      PGDATABASE: ${PGDATABASE}
+      PGUSER: ${PGUSER}
+      PGPASSFILE: /app/.pgpass
       AUTO_APPLY_MIGRATIONS: ${AUTO_APPLY_MIGRATIONS:-true}
       EDGE_UNLOCK_URL: ${EDGE_UNLOCK_URL:-}
       EDGE_UNLOCK_TOKEN: ${EDGE_UNLOCK_TOKEN:-}
@@ -49,6 +53,7 @@ services:
       - "5000:5000"
     volumes:
       - ./config:/app/config:ro
+      - ./.pgpass:/app/.pgpass:ro
     command: ["hoa_os_web"]
 
   watchtower:

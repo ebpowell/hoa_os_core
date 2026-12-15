@@ -19,6 +19,8 @@ venv/
 
 # Secrets / credentials (never commit)
 .env
+.pgpass
+*.pgpass
 service_account.json
 config/service_account.json
 **/service_account.json

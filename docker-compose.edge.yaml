@@ -26,6 +26,11 @@ services:
       APP_CONFIG_DIR: /app/config
       APP_CONFIG_FILE: edge.yaml
       HOA_OS_MODE: edge
+      PGHOST: ${PGHOST}
+      PGPORT: ${PGPORT:-5432}
+      PGDATABASE: ${PGDATABASE}
+      PGUSER: ${PGUSER}
+      PGPASSFILE: /app/.pgpass
       WATCHER_POLL_INTERVAL: ${WATCHER_POLL_INTERVAL:-3600}
       EDGE_UNLOCK_TOKEN: ${EDGE_UNLOCK_TOKEN:-}
       EDGE_API_BIND: ${EDGE_API_BIND:-0.0.0.0}
@@ -36,6 +41,7 @@ services:
       LISTEN_HOST: ${LISTEN_HOST:-}
     volumes:
       - ./config:/app/config:ro
+      - ./.pgpass:/app/.pgpass:ro
     command: ["python", "-m", "HOA_OS_Application.edge.edge_runner"]
 
   watchtower:

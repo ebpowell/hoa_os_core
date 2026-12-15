@@ -1,0 +1,11 @@
+# PostgreSQL password file format (libpq):
+#   hostname:port:database:username:password
+#
+# Copy this file to .pgpass, replace placeholders with real credentials,
+# and restrict permissions so libpq accepts it:
+#   cp .pgpass.example .pgpass
+#   chmod 600 .pgpass
+#
+# Never commit .pgpass to version control.
+localhost:5432:your_database:your_username:your_password
+postgres:5432:your_database:your_username:your_password

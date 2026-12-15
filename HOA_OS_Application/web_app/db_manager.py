@@ -10,7 +10,13 @@ except ImportError:
     psycopg2 = MagicMock()
     RealDictCursor = MagicMock()
 from werkzeug.security import check_password_hash
-from HOA_OS_Application.shared.utils import load_config, log_info, log_error, extract_cidr
+from HOA_OS_Application.shared.utils import (
+    build_postgres_dsn,
+    load_config,
+    log_info,
+    log_error,
+    extract_cidr,
+)
 
 class FobDatabaseManager:
     _has_vendor_col = True
@@ -24,12 +30,11 @@ class FobDatabaseManager:
             except Exception:
                 self.config = {}
 
-        if conn_str:
-            self.conn_str = conn_str
-        else:
-            self.conn_str = self.config.get('settings', {}).get('postgres_connect_string')
-            if not self.conn_str:
-                raise ValueError("postgres_connect_string not found in config.")
+        self.conn_str = build_postgres_dsn(config=self.config, conn_str=conn_str)
+        if not self.conn_str:
+            raise ValueError(
+                "PostgreSQL connection parameters not found. Configure PGHOST/PGDATABASE/PGUSER in .env (with .pgpass) or pass conn_str."
+            )
 
     _functions_ensured = False
 
