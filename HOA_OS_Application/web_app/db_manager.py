@@ -12,6 +12,7 @@ except ImportError:
 from werkzeug.security import check_password_hash
 from HOA_OS_Application.shared.utils import (
     build_postgres_dsn,
+    ensure_pgpass_ready,
     load_config,
     log_info,
     log_error,
@@ -48,6 +49,7 @@ class FobDatabaseManager:
             return
 
     def _get_connection(self):
+        ensure_pgpass_ready()
         return psycopg2.connect(self.conn_str)
 
     def authenticate_user(self, username, password):

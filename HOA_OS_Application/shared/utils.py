@@ -172,6 +172,8 @@ def build_postgres_dsn(config=None, conn_str=None):
       3. Standard libpq env vars: `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`
       4. `config['settings']['postgres_connect_string']` (if non-placeholder)
     """
+    ensure_pgpass_ready()
+
     if isinstance(conn_str, str) and conn_str.strip() and not _is_placeholder_value(conn_str):
         return conn_str.strip()
 
@@ -185,7 +187,6 @@ def build_postgres_dsn(config=None, conn_str=None):
     pg_user = os.getenv('PGUSER', '').strip()
 
     if pg_host or pg_db or pg_user:
-        ensure_pgpass_ready()
         parts = []
         if pg_host:
             parts.append(f"host={pg_host}")
