@@ -38,6 +38,24 @@ class FobDatabaseManager:
             )
 
     _functions_ensured = False
+    _fob_validation_schema_ensured = False
+
+    def _ensure_fob_validation_schema(self, cur):
+        """
+        Idempotently ensure fobids_validated on clubhouse_reservations and
+        structured metadata columns on audit_logs exist (mirrors init/13_audit_logs_metadata.sql).
+        """
+        if FobDatabaseManager._fob_validation_schema_ensured:
+            return
+        cur.execute("""
+            ALTER TABLE key_fobs.clubhouse_reservations
+                ADD COLUMN IF NOT EXISTS fobids_validated BOOLEAN NOT NULL DEFAULT FALSE;
+            ALTER TABLE key_fobs.audit_logs
+                ADD COLUMN IF NOT EXISTS reservation_id INT,
+                ADD COLUMN IF NOT EXISTS property_id INT,
+                ADD COLUMN IF NOT EXISTS metadata JSONB;
+        """)
+        FobDatabaseManager._fob_validation_schema_ensured = True
 
     def ensure_db_functions(self):
         if FobDatabaseManager._functions_ensured:
@@ -1063,6 +1081,7 @@ class FobDatabaseManager:
 
         with self._get_connection() as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                self._ensure_fob_validation_schema(cur)
                 if event_type in HOA_BOARD_EVENT_TYPES:
                     # Check for existing non-HOA reservations on this date to displace
                     cur.execute("""
@@ -1428,6 +1447,7 @@ class FobDatabaseManager:
         validated_flag = bool(fobids_validated)
         with self._get_connection() as conn:
             with conn.cursor() as cur:
+                self._ensure_fob_validation_schema(cur)
                 cur.execute("""
                     SELECT r.property_id, p.address, COALESCE(r.event_type, 'Private Event')
                     FROM key_fobs.clubhouse_reservations r
