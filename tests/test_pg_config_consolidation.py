@@ -38,7 +38,13 @@ class TestPostgresConfigConsolidation(unittest.TestCase):
             dsn = build_postgres_dsn(
                 config={'settings': {'postgres_connect_string': '{$POSTGRES_CONNECT_STRING}'}}
             )
+            dsn_dict = build_postgres_dsn(
+                config={'settings': {'postgres_connect_string': {'$POSTGRES_CONNECT_STRING': None}}}
+            )
+            dsn_arg_dict = build_postgres_dsn(conn_str={'$POSTGRES_CONNECT_STRING': None})
         self.assertIsNone(dsn)
+        self.assertIsNone(dsn_dict)
+        self.assertIsNone(dsn_arg_dict)
 
     def test_database_url_still_supported_as_override(self):
         with patch.dict(os.environ, {

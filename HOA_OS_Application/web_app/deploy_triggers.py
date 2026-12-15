@@ -5,7 +5,12 @@ try:
 except ImportError:
     from unittest.mock import MagicMock
     psycopg2 = MagicMock()
-from HOA_OS_Application.shared.utils import load_config, log_info, log_error
+from HOA_OS_Application.shared.utils import (
+    build_postgres_dsn,
+    load_config,
+    log_info,
+    log_error,
+)
 
 def find_init_dir():
     """
@@ -62,9 +67,9 @@ def deploy(conn_str=None, mode=0):
     print("Database Trigger & Observability Deployment Tool")
     print("================================================")
     
-    if not conn_str:
+    if not isinstance(conn_str, str) or not conn_str.strip():
         config = load_config() or {}
-        conn_str = config.get('settings', {}).get('postgres_connect_string')
+        conn_str = build_postgres_dsn(config=config)
         if not conn_str:
             print("Error: 'postgres_connect_string' not found in config.", file=sys.stderr)
             sys.exit(1)
@@ -121,7 +126,7 @@ def deploy(conn_str=None, mode=0):
         if 'conn' in locals() and conn:
             conn.close()
 
-def main():
+def main(argv=None):
     import sys
     import argparse
     
@@ -131,27 +136,19 @@ def main():
         else:
             argv = sys.argv[1:]
             
-    parser = argparse.ArgumentParser(description="Synchronize door controllers with database fobs and ACLs.")
+    parser = argparse.ArgumentParser(description="Deploy PostgreSQL triggers, functions, and observability schemas.")
     parser.add_argument("-d", "--daemon", action="store_true", help="Run as a daemon scheduling periodic updates.")
     parser.add_argument("-l", "--limit-changes", type=int, default=None, help="Limit the number of mutating changes applied per controller.")
     parser.add_argument("-c", "--config", type=str, default=None, help="Path to configuration file (optional).")
 
     args = parser.parse_args(argv)
 
-    log_info("Starting global door controller synchronization routine.")
-    if args.config:
-        config = load_config(args.config)
-    else:
-        config = load_config()  
-    if not config:
-        log_error("Failed to load configuration.")
-        return
-    # 1. Load config
+    log_info("Starting database trigger deployment routine.")
     try:
-        config = load_config()
-        conn_str = config.get('settings', {}).get('postgres_connect_string')
+        config = load_config(args.config) if args.config else load_config()
+        conn_str = build_postgres_dsn(config=config)
         if not conn_str:
-            print("Error: 'postgres_connect_string' not found in config/config.yaml.", file=sys.stderr)
+            print("Error: PostgreSQL connection parameters not found in .env or config.", file=sys.stderr)
             sys.exit(1)
     except Exception as e:
         print(f"Error loading configuration: {e}", file=sys.stderr)

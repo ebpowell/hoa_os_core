@@ -39,7 +39,12 @@ def log_warning(message, exc_info=False):
 
 
 def _is_placeholder_value(value):
-    """Return True if value looks like an unexpanded template placeholder such as {$VAR} or ${VAR}."""
+    """
+    Return True if value is an unexpanded template placeholder such as '{$VAR}',
+    '${VAR}', or a PyYAML-parsed flow mapping from unquoted `{$VAR}` (e.g. {'$VAR': None}).
+    """
+    if isinstance(value, dict):
+        return True
     if not isinstance(value, str):
         return False
     stripped = value.strip()
@@ -116,8 +121,8 @@ def build_postgres_dsn(config=None, conn_str=None):
       3. Standard libpq env vars: `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`
       4. `config['settings']['postgres_connect_string']` (if non-placeholder)
     """
-    if conn_str and not _is_placeholder_value(conn_str):
-        return conn_str
+    if isinstance(conn_str, str) and conn_str.strip() and not _is_placeholder_value(conn_str):
+        return conn_str.strip()
 
     database_url = os.getenv('DATABASE_URL', '').strip()
     if database_url and not _is_placeholder_value(database_url):
@@ -142,8 +147,8 @@ def build_postgres_dsn(config=None, conn_str=None):
 
     if isinstance(config, dict):
         cfg_dsn = config.get('settings', {}).get('postgres_connect_string')
-        if cfg_dsn and not _is_placeholder_value(cfg_dsn):
-            return cfg_dsn
+        if isinstance(cfg_dsn, str) and cfg_dsn.strip() and not _is_placeholder_value(cfg_dsn):
+            return cfg_dsn.strip()
 
     return None
 
