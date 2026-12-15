@@ -111,6 +111,10 @@ def load_dotenv_file(env_path=None):
     return chosen
 
 
+_PGPASS_SOURCE_PATH = None
+_PGPASS_STAGED_SIG = None
+
+
 def ensure_pgpass_ready():
     """
     Ensure PGPASSFILE (when configured) exists, is readable, and satisfies libpq's
@@ -120,11 +124,18 @@ def ensure_pgpass_ready():
     .pgpass often has group/world read bits (0640/0644) so the container UID can
     read it, which causes libpq to ignore the file. When that happens, stage a
     private 0600 copy owned by the current UID in the temp directory and point
-    PGPASSFILE to it.
+    PGPASSFILE to it, re-syncing automatically whenever the source file changes.
     """
-    pgpass = os.getenv('PGPASSFILE', '').strip()
-    if not pgpass:
+    global _PGPASS_SOURCE_PATH, _PGPASS_STAGED_SIG
+
+    current_env = os.getenv('PGPASSFILE', '').strip()
+    if not current_env:
         return None
+
+    staged_path = os.path.join(tempfile.gettempdir(), f".pgpass_{os.getuid()}")
+    if current_env != staged_path:
+        _PGPASS_SOURCE_PATH = current_env
+    pgpass = _PGPASS_SOURCE_PATH or current_env
 
     if not os.path.isfile(pgpass):
         log_warning(
@@ -141,17 +152,22 @@ def ensure_pgpass_ready():
         return None
 
     try:
-        mode = stat.S_IMODE(os.stat(pgpass).st_mode)
+        st = os.stat(pgpass)
+        mode = stat.S_IMODE(st.st_mode)
         if mode & 0o077:
-            staged_path = os.path.join(tempfile.gettempdir(), f".pgpass_{os.getuid()}")
-            with open(pgpass, 'rb') as src:
-                data = src.read()
-            fd = os.open(staged_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            try:
-                os.fchmod(fd, 0o600)
-                os.write(fd, data)
-            finally:
-                os.close(fd)
+            sig = (pgpass, st.st_mtime_ns, st.st_size)
+            if _PGPASS_STAGED_SIG != sig or not os.path.isfile(staged_path):
+                with open(pgpass, 'rb') as src:
+                    # Normalize CRLF -> LF so Windows line endings never break libpq matching
+                    data = src.read().replace(b'\r\n', b'\n')
+                fd = os.open(staged_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                try:
+                    os.fchmod(fd, 0o600)
+                    os.write(fd, data)
+                finally:
+                    os.close(fd)
+                _PGPASS_STAGED_SIG = sig
+                log_info(f"Staged 0600 PGPASSFILE copy from '{pgpass}' to '{staged_path}'.")
             os.environ['PGPASSFILE'] = staged_path
             return staged_path
     except Exception as exc:

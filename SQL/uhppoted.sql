@@ -526,7 +526,7 @@ static_base AS (
         ON d.door_id = gp.door_id
        AND d.controller_serial_no = c.controller_id
     CROSS JOIN ref_time r
-    GROUP BY kf.fob_id, p.property_id, c.controller_id
+    GROUP BY kf.fob_id, p.property_id, c.controller_id, r.now_ny
 ),
 active_reservations AS (
     SELECT 
