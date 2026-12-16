@@ -168,7 +168,19 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_clubhouse_reservations_uhppoted_updates ON key_fobs.clubhouse_reservations;
 
 CREATE TRIGGER trg_clubhouse_reservations_uhppoted_updates
-AFTER INSERT OR UPDATE OR DELETE ON key_fobs.clubhouse_reservations
+AFTER INSERT OR UPDATE OF
+    property_id,
+    reservation_date,
+    from_time,
+    to_time,
+    payment_made,
+    deposit_on_file,
+    agreement_received,
+    event_type,
+    door_id,
+    early_setup,
+    reschedule_required
+OR DELETE ON key_fobs.clubhouse_reservations
 FOR EACH STATEMENT
 EXECUTE FUNCTION uhppoted.f_trg_clubhouse_reservations_update();
 

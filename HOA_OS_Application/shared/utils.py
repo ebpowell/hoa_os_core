@@ -2,6 +2,8 @@
 import datetime
 import logging
 import os
+import stat
+import tempfile
 import webbrowser
 import sys
 import ipaddress
@@ -38,14 +40,199 @@ def log_warning(message, exc_info=False):
 
 
 
+def _is_placeholder_value(value):
+    """
+    Return True if value is an unexpanded template placeholder such as '{$VAR}',
+    '${VAR}', or a PyYAML-parsed flow mapping from unquoted `{$VAR}` (e.g. {'$VAR': None}).
+    """
+    if isinstance(value, dict):
+        return True
+    if not isinstance(value, str):
+        return False
+    stripped = value.strip()
+    return (
+        (stripped.startswith('{$') and stripped.endswith('}'))
+        or (stripped.startswith('${') and stripped.endswith('}'))
+    )
+
+
+def load_dotenv_file(env_path=None):
+    """
+    Load non-sensitive environment variables (such as PGHOST, PGPORT, PGDATABASE,
+    PGUSER, PGPASSFILE) from a .env file without overriding already-set variables.
+    Relative PGPASSFILE values are resolved relative to the .env directory so libpq
+    can always locate the .pgpass file.
+    Returns the loaded file path or None.
+    """
+    if os.getenv('HOA_OS_DISABLE_DOTENV', '').strip().lower() in ('1', 'true', 'yes'):
+        return None
+
+    candidates = []
+    if env_path:
+        candidates.append(env_path)
+    else:
+        env_dir = os.getenv('APP_CONFIG_DIR')
+        if env_dir:
+            candidates.append(os.path.join(env_dir, '.env'))
+            candidates.append(os.path.join(os.path.dirname(os.path.abspath(env_dir)), '.env'))
+        else:
+            candidates.extend([
+                os.path.join(os.getcwd(), '.env'),
+                '/app/.env',
+            ])
+
+    chosen = next((p for p in candidates if p and os.path.isfile(p)), None)
+    if not chosen:
+        return None
+
+    base_dir = os.path.dirname(os.path.abspath(chosen))
+    try:
+        with open(chosen, 'r', encoding='utf-8') as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line or line.startswith('#') or '=' not in line:
+                    continue
+                if line.startswith('export '):
+                    line = line[len('export '):].strip()
+                key, value = line.split('=', 1)
+                key = key.strip()
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                    value = value[1:-1]
+                if not key:
+                    continue
+                if key == 'PGPASSFILE' and value and not os.path.isabs(value):
+                    value = os.path.abspath(os.path.join(base_dir, value))
+                os.environ.setdefault(key, value)
+    except Exception as exc:
+        log_warning(f"Unable to read .env file '{chosen}': {exc}")
+        return None
+
+    return chosen
+
+
+_PGPASS_SOURCE_PATH = None
+_PGPASS_STAGED_SIG = None
+
+
+def ensure_pgpass_ready():
+    """
+    Ensure PGPASSFILE (when configured) exists, is readable, and satisfies libpq's
+    strict 0600 permission requirement.
+
+    In non-root Docker containers (e.g. USER doorcontroller), a bind-mounted host
+    .pgpass often has group/world read bits (0640/0644) so the container UID can
+    read it, which causes libpq to ignore the file. When that happens, stage a
+    private 0600 copy owned by the current UID in the temp directory and point
+    PGPASSFILE to it, re-syncing automatically whenever the source file changes.
+    """
+    global _PGPASS_SOURCE_PATH, _PGPASS_STAGED_SIG
+
+    current_env = os.getenv('PGPASSFILE', '').strip()
+    if not current_env:
+        return None
+
+    staged_path = os.path.join(tempfile.gettempdir(), f".pgpass_{os.getuid()}")
+    if current_env != staged_path:
+        _PGPASS_SOURCE_PATH = current_env
+    pgpass = _PGPASS_SOURCE_PATH or current_env
+
+    if not os.path.isfile(pgpass):
+        log_warning(
+            f"PGPASSFILE '{pgpass}' does not exist. Create it from .pgpass.example "
+            f"(format: hostname:port:database:username:password) and run 'chmod 600 {pgpass}'."
+        )
+        return None
+
+    if not os.access(pgpass, os.R_OK):
+        log_warning(
+            f"PGPASSFILE '{pgpass}' is not readable by UID {os.getuid()}. "
+            f"Verify file ownership/permissions or mount it readable for this user."
+        )
+        return None
+
+    try:
+        st = os.stat(pgpass)
+        mode = stat.S_IMODE(st.st_mode)
+        if mode & 0o077:
+            sig = (pgpass, st.st_mtime_ns, st.st_size)
+            if _PGPASS_STAGED_SIG != sig or not os.path.isfile(staged_path):
+                with open(pgpass, 'rb') as src:
+                    # Normalize CRLF -> LF so Windows line endings never break libpq matching
+                    data = src.read().replace(b'\r\n', b'\n')
+                fd = os.open(staged_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                try:
+                    os.fchmod(fd, 0o600)
+                    os.write(fd, data)
+                finally:
+                    os.close(fd)
+                _PGPASS_STAGED_SIG = sig
+                log_info(f"Staged 0600 PGPASSFILE copy from '{pgpass}' to '{staged_path}'.")
+            os.environ['PGPASSFILE'] = staged_path
+            return staged_path
+    except Exception as exc:
+        log_warning(f"Unable to prepare PGPASSFILE '{pgpass}': {exc}")
+
+    return pgpass
+
+
+def build_postgres_dsn(config=None, conn_str=None):
+    """
+    Resolve a PostgreSQL connection string (DSN) using consolidated .env + .pgpass
+    conventions. Passwords are never embedded when constructing a DSN from PG* vars;
+    libpq reads credentials from PGPASSFILE or ~/.pgpass.
+
+    Precedence:
+      1. Explicit `conn_str` argument (if non-empty and not an unexpanded placeholder)
+      2. `DATABASE_URL` environment variable (legacy/override compatibility)
+      3. Standard libpq env vars: `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`
+      4. `config['settings']['postgres_connect_string']` (if non-placeholder)
+    """
+    ensure_pgpass_ready()
+
+    if isinstance(conn_str, str) and conn_str.strip() and not _is_placeholder_value(conn_str):
+        return conn_str.strip()
+
+    database_url = os.getenv('DATABASE_URL', '').strip()
+    if database_url and not _is_placeholder_value(database_url):
+        return database_url
+
+    pg_host = os.getenv('PGHOST', '').strip()
+    pg_port = os.getenv('PGPORT', '').strip()
+    pg_db = os.getenv('PGDATABASE', '').strip()
+    pg_user = os.getenv('PGUSER', '').strip()
+
+    if pg_host or pg_db or pg_user:
+        parts = []
+        if pg_host:
+            parts.append(f"host={pg_host}")
+        if pg_port:
+            parts.append(f"port={pg_port}")
+        if pg_db:
+            parts.append(f"dbname={pg_db}")
+        if pg_user:
+            parts.append(f"user={pg_user}")
+        return " ".join(parts)
+
+    if isinstance(config, dict):
+        cfg_dsn = config.get('settings', {}).get('postgres_connect_string')
+        if isinstance(cfg_dsn, str) and cfg_dsn.strip() and not _is_placeholder_value(cfg_dsn):
+            return cfg_dsn.strip()
+
+    return None
+
+
 def load_config(config_filename=None):
     """
     Loads a role-specific YAML configuration file unless a path is provided.
     HOA_OS_MODE=edge selects edge.yaml; other modes select webapp.yaml.
     Searches APP_CONFIG_DIR, /app/config, /etc/hoa_os, ~/.config/hoa_os,
     ./config, and legacy /etc/door_controller and ~/.config/door_controller.
-    Returns {} if no configuration file can be found.
+    Populates settings.postgres_connect_string from DATABASE_URL or standard
+    libpq PGHOST/PGPORT/PGDATABASE/PGUSER variables (with auth via .pgpass).
+    Returns {} if no configuration file can be found and no PG env vars are set.
     """
+    load_dotenv_file()
     candidate_dirs = []
     try:
         import yaml
@@ -82,17 +269,28 @@ def load_config(config_filename=None):
         if config_path:
             with open(config_path, 'r') as f:
                 config = yaml.safe_load(f) or {}
-            database_url = os.getenv('DATABASE_URL')
-            if database_url:
-                config.setdefault('settings', {})['postgres_connect_string'] = database_url
-            return config
+        else:
+            search_location = candidate_dirs or [os.path.dirname(config_filename) or '.']
+            log_error(f"Config file '{config_filename}' not found in candidate directories: {search_location}")
+            config = {}
 
-        search_location = candidate_dirs or [os.path.dirname(config_filename) or '.']
-        log_error(f"Config file '{config_filename}' not found in candidate directories: {search_location}")
-        return {}
+        # Remove unexpanded template placeholders like {$POSTGRES_CONNECT_STRING}
+        if isinstance(config.get('settings'), dict):
+            existing_dsn = config['settings'].get('postgres_connect_string')
+            if _is_placeholder_value(existing_dsn):
+                config['settings'].pop('postgres_connect_string', None)
+
+        env_dsn = build_postgres_dsn(config=None)
+        if env_dsn:
+            config.setdefault('settings', {})['postgres_connect_string'] = env_dsn
+
+        return config
 
     except Exception as e:
         log_error(f"Error loading config file: {e}", exc_info=True)
+        env_dsn = build_postgres_dsn(config=None)
+        if env_dsn:
+            return {'settings': {'postgres_connect_string': env_dsn}}
         return {}
 
 def render_output(html_string):

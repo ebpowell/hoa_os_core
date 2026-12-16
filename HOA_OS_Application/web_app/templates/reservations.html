@@ -173,6 +173,93 @@
         display: inline-block;
         margin: 0;
     }
+
+    dialog.fob-validation-modal {
+        background: #141726;
+        color: var(--text-primary, #f8fafc);
+        border: 1px solid rgba(129, 140, 248, 0.35);
+        border-radius: 14px;
+        padding: 0;
+        width: min(92vw, 520px);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+        margin: auto;
+    }
+    dialog.fob-validation-modal::backdrop {
+        background: rgba(5, 7, 15, 0.78);
+        backdrop-filter: blur(4px);
+    }
+    dialog.fob-refusal-modal {
+        border-color: rgba(248, 113, 113, 0.55);
+    }
+    .fob-modal-header {
+        padding: 1.25rem 1.5rem 1rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .fob-modal-header h3 {
+        margin: 0 0 0.25rem 0;
+        font-size: 1.15rem;
+        color: #f8fafc;
+    }
+    .fob-modal-body {
+        padding: 1.25rem 1.5rem;
+    }
+    .fob-modal-address-box {
+        background: rgba(99, 102, 241, 0.12);
+        border: 1px solid rgba(129, 140, 248, 0.3);
+        border-radius: 8px;
+        padding: 0.75rem 1rem;
+        margin-bottom: 1rem;
+    }
+    .fob-check-row {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.85rem 1rem;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        margin-bottom: 0.75rem;
+        cursor: pointer;
+    }
+    .fob-check-row:hover {
+        border-color: rgba(129, 140, 248, 0.5);
+    }
+    .fob-check-row input[type="checkbox"] {
+        width: 18px;
+        height: 18px;
+        accent-color: #6366f1;
+        cursor: pointer;
+        flex-shrink: 0;
+    }
+    .fob-id-badge {
+        display: inline-block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-weight: 700;
+        color: #a5b4fc;
+        background: rgba(99, 102, 241, 0.2);
+        padding: 0.15rem 0.5rem;
+        border-radius: 5px;
+    }
+    .fob-modal-warning {
+        background: rgba(239, 68, 68, 0.14);
+        border: 1px solid rgba(248, 113, 113, 0.45);
+        color: #fecaca;
+        border-radius: 8px;
+        padding: 0.9rem 1rem;
+        font-size: 0.92rem;
+        line-height: 1.5;
+    }
+    .fob-modal-footer {
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.75rem;
+        padding: 1rem 1.5rem 1.25rem;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    #fobModalConfirmBtn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+    }
     .badge-btn {
         background: transparent;
         border: none;
@@ -282,6 +369,12 @@
                 <!-- Hidden state controls -->
                 <input type="hidden" id="booking_type" name="booking_type" value="private">
                 <input type="hidden" id="schedule_type" name="schedule_type" value="single">
+                <input type="hidden" id="fobids_validated" name="fobids_validated" value="false">
+                <input type="hidden" id="fob_validation_refused" name="fob_validation_refused" value="false">
+                <input type="hidden" id="fob_1_acknowledged" name="fob_1_acknowledged" value="false">
+                <input type="hidden" id="fob_2_acknowledged" name="fob_2_acknowledged" value="false">
+                <input type="hidden" id="acknowledged_fob_1" name="acknowledged_fob_1" value="">
+                <input type="hidden" id="acknowledged_fob_2" name="acknowledged_fob_2" value="">
 
                 <!-- ==================== PRIVATE RESERVATION FIELDS ==================== -->
                 <div id="privateFieldsContainer">
@@ -456,6 +549,20 @@
                         <span>Rental Agreement Received</span>
                         <label class="switch">
                             <input type="checkbox" name="agreement_received" id="agreementInput">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <!-- Keyfob IDs Validated Switch (Private Event only; requires modal confirmation) -->
+                    <div class="toggle-group" id="fobIdsValidatedGroup" style="transition: opacity 0.3s ease;">
+                        <div>
+                            <span>Keyfob IDs Validated</span>
+                            <small id="fobValidationStatusHint" style="display: block; font-size: 0.75rem; color: var(--text-secondary);">
+                                Click to verify both assigned keyfob IDs
+                            </small>
+                        </div>
+                        <label class="switch" title="Requires completing the Keyfob ID Validation modal">
+                            <input type="checkbox" id="fobIdsValidatedSwitch" aria-label="Keyfob IDs Validated">
                             <span class="slider"></span>
                         </label>
                     </div>
@@ -657,6 +764,60 @@
         </div>
     </div>
 
+    <!-- Blocking Keyfob ID Validation Modal for Private Event Reservations -->
+    <dialog id="privateEventFobModal" class="fob-validation-modal" aria-labelledby="fobModalTitle" aria-modal="true">
+        <div class="fob-modal-header">
+            <h3 id="fobModalTitle">Validate Assigned Keyfob IDs</h3>
+            <p style="margin: 0; font-size: 0.85rem; color: var(--text-secondary);">
+                Confirm both keyfob IDs assigned to the reserving address for this Private Event.
+            </p>
+        </div>
+        <div class="fob-modal-body">
+            <div class="fob-modal-address-box">
+                <div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: #a5b4fc;">Reserving Address</div>
+                <div id="fobModalAddress" style="font-size: 1rem; font-weight: 600; margin-top: 0.2rem;">Loading...</div>
+                <div id="fobModalOwner" style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.15rem;"></div>
+            </div>
+
+            <div id="fobModalLoading" style="padding: 1rem 0; text-align: center; color: var(--text-secondary); font-size: 0.9rem;">
+                Loading assigned keyfob IDs...
+            </div>
+
+            <div id="fobModalWarning" class="fob-modal-warning" style="display: none;" role="alert"></div>
+
+            <div id="fobModalChecklist" style="display: none;">
+                <label class="fob-check-row" for="fobCheck1">
+                    <input type="checkbox" id="fobCheck1" required>
+                    <span>I confirm Keyfob ID <span id="fobIdDisplay1" class="fob-id-badge"></span> is correct</span>
+                </label>
+                <label class="fob-check-row" for="fobCheck2">
+                    <input type="checkbox" id="fobCheck2" required>
+                    <span>I confirm Keyfob ID <span id="fobIdDisplay2" class="fob-id-badge"></span> is correct</span>
+                </label>
+            </div>
+        </div>
+        <div class="fob-modal-footer">
+            <button type="button" id="fobModalCancelBtn" class="btn btn-secondary">Cancel</button>
+            <button type="button" id="fobModalConfirmBtn" class="btn btn-primary" disabled>Confirm &amp; Continue</button>
+        </div>
+    </dialog>
+
+    <!-- Refusal / Lock-Out Responsibility Warning Pop-Up -->
+    <dialog id="fobRefusalWarningModal" class="fob-validation-modal fob-refusal-modal" aria-labelledby="fobRefusalTitle" aria-modal="true">
+        <div class="fob-modal-header">
+            <h3 id="fobRefusalTitle" style="color: #fca5a5;">Keyfob Verification Cancelled</h3>
+        </div>
+        <div class="fob-modal-body">
+            <div class="fob-modal-warning" role="alert" style="font-weight: 500;">
+                By not verifying the FobIDs, the scheduler assumes responsibility for a lock-out resulting from data errors on the event date
+            </div>
+        </div>
+        <div class="fob-modal-footer">
+            <button type="button" id="fobRefusalGoBackBtn" class="btn btn-secondary">Go Back</button>
+            <button type="button" id="fobRefusalProceedBtn" class="btn btn-primary">Proceed &amp; Schedule</button>
+        </div>
+    </dialog>
+
     <!-- Right Column: Unified Registry Table -->
     <div class="list-panel">
         <div class="glass-card">
@@ -711,6 +872,7 @@
                             <th>Payment</th>
                             <th>Deposit</th>
                             <th>Agreement</th>
+                            <th>Keyfobs</th>
                             <th style="text-align: right;">Actions</th>
                         </tr>
                     </thead>
@@ -834,6 +996,23 @@
                                                     {% endif %}
                                                 </button>
                                             </form>
+                                        {% endif %}
+                                    </td>
+                                    <td data-label="Keyfobs">
+                                        {% if is_hoa_item or res_type != 'Private Event' %}
+                                            <span style="color: var(--text-secondary); font-size: 0.85rem;">N/A</span>
+                                        {% elif res.fobids_validated %}
+                                            <span class="badge-success" data-fob-validated="true">Validated</span>
+                                        {% else %}
+                                            <button type="button"
+                                                    class="badge-btn existing-fob-validate-btn"
+                                                    data-reservation-id="{{ res.reservation_id }}"
+                                                    data-property-id="{{ res.property_id }}"
+                                                    data-address="{{ res.address }}"
+                                                    data-owner="{{ res.owner_name or '' }}"
+                                                    title="Click to validate assigned Keyfob IDs">
+                                                <span class="badge-danger" data-fob-validated="false">Unvalidated</span>
+                                            </button>
                                         {% endif %}
                                     </td>
                                     <td data-label="Actions" style="text-align: right;">
@@ -1058,9 +1237,283 @@
         }
     }
 
-    // Sync form before submit
+    let fobModalState = {
+        mode: 'form-submit', // 'form-submit' | 'switch-click' | 'existing-row'
+        propertyId: '',
+        reservationId: null,
+        fobPair: [],
+        validatedForPropertyId: null,
+        refusalConfirmedForSubmit: false
+    };
+
+    function resetFobValidationState() {
+        fobModalState.fobPair = [];
+        fobModalState.validatedForPropertyId = null;
+        fobModalState.refusalConfirmedForSubmit = false;
+
+        const sw = document.getElementById('fobIdsValidatedSwitch');
+        const hint = document.getElementById('fobValidationStatusHint');
+        if (sw) sw.checked = false;
+        if (hint) hint.textContent = 'Click to verify both assigned keyfob IDs';
+
+        const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+        setVal('fobids_validated', 'false');
+        setVal('fob_validation_refused', 'false');
+        setVal('fob_1_acknowledged', 'false');
+        setVal('fob_2_acknowledged', 'false');
+        setVal('acknowledged_fob_1', '');
+        setVal('acknowledged_fob_2', '');
+    }
+
+    function updateFobConfirmButtonState() {
+        const cb1 = document.getElementById('fobCheck1');
+        const cb2 = document.getElementById('fobCheck2');
+        const confirmBtn = document.getElementById('fobModalConfirmBtn');
+        if (!confirmBtn) return;
+        const ready = fobModalState.fobPair.length >= 2 && cb1 && cb1.checked && cb2 && cb2.checked;
+        confirmBtn.disabled = !ready;
+    }
+
+    async function openPrivateEventFobModal(propertyId, mode = 'form-submit', existingMeta = null) {
+        const modal = document.getElementById('privateEventFobModal');
+        const addrEl = document.getElementById('fobModalAddress');
+        const ownerEl = document.getElementById('fobModalOwner');
+        const loadingEl = document.getElementById('fobModalLoading');
+        const warningEl = document.getElementById('fobModalWarning');
+        const checklistEl = document.getElementById('fobModalChecklist');
+        const cb1 = document.getElementById('fobCheck1');
+        const cb2 = document.getElementById('fobCheck2');
+        const disp1 = document.getElementById('fobIdDisplay1');
+        const disp2 = document.getElementById('fobIdDisplay2');
+        const confirmBtn = document.getElementById('fobModalConfirmBtn');
+
+        fobModalState.mode = mode;
+        fobModalState.propertyId = String(propertyId);
+        fobModalState.reservationId = existingMeta ? existingMeta.reservationId : null;
+        fobModalState.fobPair = [];
+
+        if (cb1) cb1.checked = false;
+        if (cb2) cb2.checked = false;
+        if (confirmBtn) confirmBtn.disabled = true;
+        if (loadingEl) loadingEl.style.display = 'block';
+        if (warningEl) {
+            warningEl.style.display = 'none';
+            warningEl.textContent = '';
+        }
+        if (checklistEl) checklistEl.style.display = 'none';
+
+        if (existingMeta && existingMeta.address) {
+            if (addrEl) addrEl.textContent = existingMeta.address;
+            if (ownerEl) ownerEl.textContent = existingMeta.owner ? `Owner: ${existingMeta.owner}` : '';
+        } else {
+            const propertySelect = document.getElementById('propertySelect');
+            const selectedOpt = propertySelect && propertySelect.selectedIndex >= 0 ? propertySelect.options[propertySelect.selectedIndex] : null;
+            if (addrEl) addrEl.textContent = (selectedOpt && selectedOpt.dataset.address) ? selectedOpt.dataset.address : `Property #${propertyId}`;
+            if (ownerEl) ownerEl.textContent = (selectedOpt && selectedOpt.dataset.owner) ? `Owner: ${selectedOpt.dataset.owner}` : '';
+        }
+
+        if (modal && typeof modal.showModal === 'function' && !modal.open) {
+            modal.showModal();
+        }
+
+        try {
+            const resp = await fetch(`/api/properties/${encodeURIComponent(propertyId)}/keyfobs`, {
+                headers: { 'Accept': 'application/json' }
+            });
+            const data = await resp.json();
+            if (loadingEl) loadingEl.style.display = 'none';
+
+            if (!resp.ok) {
+                if (warningEl) {
+                    warningEl.textContent = data.error || 'Unable to retrieve keyfob records for this address. You may cancel to review the lock-out responsibility notice.';
+                    warningEl.style.display = 'block';
+                }
+                return;
+            }
+
+            if (addrEl && data.address) addrEl.textContent = data.address;
+            if (ownerEl) ownerEl.textContent = data.owner_name ? `Owner: ${data.owner_name}` : '';
+
+            const fobs = Array.isArray(data.keyfobids) ? data.keyfobids : [];
+            if (fobs.length < 2) {
+                if (warningEl) {
+                    warningEl.textContent =
+                        `Incomplete Access Record: This address currently has ${fobs.length} keyfob ID(s) on file` +
+                        (fobs.length === 1 ? ` (${fobs[0]})` : '') +
+                        `. Two assigned keyfob IDs are required to confirm validation. You may select Cancel to proceed without verified fobs.`;
+                    warningEl.style.display = 'block';
+                }
+                return;
+            }
+
+            fobModalState.fobPair = [fobs[0], fobs[1]];
+            if (disp1) disp1.textContent = `[${fobModalState.fobPair[0]}]`;
+            if (disp2) disp2.textContent = `[${fobModalState.fobPair[1]}]`;
+            if (checklistEl) checklistEl.style.display = 'block';
+            updateFobConfirmButtonState();
+        } catch (err) {
+            if (loadingEl) loadingEl.style.display = 'none';
+            if (warningEl) {
+                warningEl.textContent = 'Network error while verifying keyfob IDs for this address. Please try again or select Cancel.';
+                warningEl.style.display = 'block';
+            }
+        }
+    }
+
+    (function bindFobModalEvents() {
+        const sw = document.getElementById('fobIdsValidatedSwitch');
+        const cb1 = document.getElementById('fobCheck1');
+        const cb2 = document.getElementById('fobCheck2');
+        const cancelBtn = document.getElementById('fobModalCancelBtn');
+        const confirmBtn = document.getElementById('fobModalConfirmBtn');
+        const fobModal = document.getElementById('privateEventFobModal');
+        const refusalModal = document.getElementById('fobRefusalWarningModal');
+        const goBackBtn = document.getElementById('fobRefusalGoBackBtn');
+        const proceedBtn = document.getElementById('fobRefusalProceedBtn');
+
+        // Main interface switch cannot be flipped ON manually without completing the modal
+        if (sw) {
+            sw.addEventListener('click', (ev) => {
+                if (sw.checked) {
+                    // User tried to turn switch ON directly -> block and open validation modal
+                    ev.preventDefault();
+                    sw.checked = false;
+                    const propId = document.getElementById('property_id') ? document.getElementById('property_id').value.trim() : '';
+                    if (!propId) {
+                        const lookupInput = document.getElementById('addressLookup');
+                        if (lookupInput) lookupInput.focus();
+                        alert('Please select a reserving property address first to validate its keyfob IDs.');
+                        return;
+                    }
+                    openPrivateEventFobModal(propId, 'switch-click');
+                } else {
+                    // User turned switch OFF -> reset validation state
+                    resetFobValidationState();
+                }
+            });
+        }
+
+        if (cb1) cb1.addEventListener('change', updateFobConfirmButtonState);
+        if (cb2) cb2.addEventListener('change', updateFobConfirmButtonState);
+
+        function triggerRefusalPopup() {
+            if (fobModal && fobModal.open) fobModal.close();
+            if (refusalModal && typeof refusalModal.showModal === 'function' && !refusalModal.open) {
+                refusalModal.showModal();
+            }
+        }
+
+        if (cancelBtn) cancelBtn.addEventListener('click', triggerRefusalPopup);
+        if (fobModal) {
+            fobModal.addEventListener('cancel', (ev) => {
+                ev.preventDefault();
+                triggerRefusalPopup();
+            });
+        }
+
+        if (goBackBtn) {
+            goBackBtn.addEventListener('click', () => {
+                if (refusalModal && refusalModal.open) refusalModal.close();
+                if (fobModal && typeof fobModal.showModal === 'function' && !fobModal.open) {
+                    fobModal.showModal();
+                }
+            });
+        }
+
+        if (confirmBtn) {
+            confirmBtn.addEventListener('click', async () => {
+                if (fobModalState.fobPair.length < 2 || !cb1 || !cb1.checked || !cb2 || !cb2.checked) {
+                    return;
+                }
+                const [f1, f2] = fobModalState.fobPair;
+
+                if (fobModalState.mode === 'existing-row' && fobModalState.reservationId) {
+                    const resp = await fetch(`/api/reservations/${encodeURIComponent(fobModalState.reservationId)}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({
+                            fobids_validated: true,
+                            fob_1_acknowledged: true,
+                            fob_2_acknowledged: true,
+                            keyfobids: [f1, f2]
+                        })
+                    });
+                    if (resp.ok) {
+                        if (fobModal && fobModal.open) fobModal.close();
+                        window.location.reload();
+                    } else {
+                        const err = await resp.json().catch(() => ({}));
+                        alert(err.error || 'Failed to save keyfob validation.');
+                    }
+                    return;
+                }
+
+                // Flip main interface switch ON and populate hidden fields
+                if (sw) sw.checked = true;
+                const hint = document.getElementById('fobValidationStatusHint');
+                if (hint) hint.textContent = `Validated: [${f1}], [${f2}]`;
+
+                document.getElementById('fobids_validated').value = 'true';
+                document.getElementById('fob_validation_refused').value = 'false';
+                document.getElementById('fob_1_acknowledged').value = 'true';
+                document.getElementById('fob_2_acknowledged').value = 'true';
+                document.getElementById('acknowledged_fob_1').value = String(f1);
+                document.getElementById('acknowledged_fob_2').value = String(f2);
+                fobModalState.validatedForPropertyId = fobModalState.propertyId;
+                fobModalState.refusalConfirmedForSubmit = false;
+
+                if (fobModal && fobModal.open) fobModal.close();
+
+                if (fobModalState.mode === 'form-submit') {
+                    document.getElementById('reserveForm').requestSubmit();
+                }
+            });
+        }
+
+        if (proceedBtn) {
+            proceedBtn.addEventListener('click', async () => {
+                if (refusalModal && refusalModal.open) refusalModal.close();
+
+                if (fobModalState.mode === 'existing-row' && fobModalState.reservationId) {
+                    await fetch(`/api/reservations/${encodeURIComponent(fobModalState.reservationId)}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({
+                            fobids_validated: false,
+                            fob_validation_refused: true
+                        })
+                    });
+                    return;
+                }
+
+                // Keep main interface switch OFF and record explicit refusal
+                resetFobValidationState();
+                document.getElementById('fobids_validated').value = 'false';
+                document.getElementById('fob_validation_refused').value = 'true';
+                fobModalState.refusalConfirmedForSubmit = true;
+
+                if (fobModalState.mode === 'form-submit') {
+                    document.getElementById('reserveForm').requestSubmit();
+                }
+            });
+        }
+
+        // Bind existing Private Event table row buttons to open validation modal
+        document.querySelectorAll('.existing-fob-validate-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                openPrivateEventFobModal(btn.dataset.propertyId, 'existing-row', {
+                    reservationId: btn.dataset.reservationId,
+                    address: btn.dataset.address,
+                    owner: btn.dataset.owner
+                });
+            });
+        });
+    })();
+
+    // Sync form before submit & intercept Private Event when Keyfob IDs Validated switch is OFF
     document.getElementById('reserveForm').addEventListener('submit', function(e) {
         if (currentBookingMode === 'hoa') {
+            resetFobValidationState();
             // Copy HOA values into main form fields so backend receives them cleanly
             const hoaEventType = document.getElementById('hoa_event_type').value;
             const hoaEventName = document.getElementById('hoa_event_name').value.trim();
@@ -1100,6 +1553,30 @@
                 const target = document.querySelector(`#blocksContainer input[name="blocks"][value="${hcb.value}"]`);
                 if (target) target.checked = true;
             });
+            return;
+        }
+
+        const eventTypeEl = document.getElementById('event_type');
+        const selectedEventType = eventTypeEl ? eventTypeEl.value : 'Private Event';
+        if (selectedEventType !== 'Private Event') {
+            resetFobValidationState();
+            return;
+        }
+
+        const propId = document.getElementById('property_id') ? document.getElementById('property_id').value.trim() : '';
+        if (!propId) {
+            e.preventDefault();
+            const lookupInput = document.getElementById('addressLookup');
+            if (lookupInput) lookupInput.focus();
+            alert('Please select a reserving property address before scheduling a Private Event.');
+            return;
+        }
+
+        const sw = document.getElementById('fobIdsValidatedSwitch');
+        const isValidatedForCurrentProp = Boolean(sw && sw.checked && fobModalState.validatedForPropertyId === propId);
+        if (!isValidatedForCurrentProp && !fobModalState.refusalConfirmedForSubmit) {
+            e.preventDefault();
+            openPrivateEventFobModal(propId, 'form-submit');
         }
     });
 
@@ -1116,8 +1593,13 @@
             propertySelect.addEventListener('change', () => {
                 const selectedOption = propertySelect.options[propertySelect.selectedIndex];
                 if (selectedOption && selectedOption.value) {
+                    if (hiddenIdInput.value !== selectedOption.value) {
+                        resetFobValidationState();
+                    }
                     hiddenIdInput.value = selectedOption.value;
                     lookupInput.value = selectedOption.text.trim();
+                } else {
+                    resetFobValidationState();
                 }
             });
         }
@@ -1125,6 +1607,7 @@
         // Live Search input filter & API lookup
         if (lookupInput) {
             lookupInput.addEventListener('input', () => {
+                resetFobValidationState();
                 const query = lookupInput.value.trim();
                 const lowerQuery = query.toLowerCase();
 
@@ -1176,6 +1659,9 @@
                                 `;
                                 div.addEventListener('click', () => {
                                     const fullText = `${item.address}${ownerText}`.trim();
+                                    if (String(hiddenIdInput.value) !== String(item.property_id)) {
+                                        resetFobValidationState();
+                                    }
                                     lookupInput.value = fullText;
                                     hiddenIdInput.value = item.property_id;
                                     if (propertySelect) {
@@ -1261,6 +1747,14 @@
         const depositOnFileGroup = document.getElementById('depositOnFileGroup');
         const agreementInput = document.getElementById('agreementInput');
         const agreementReceivedGroup = document.getElementById('agreementReceivedGroup');
+        const fobIdsValidatedGroup = document.getElementById('fobIdsValidatedGroup');
+        const fobIdsValidatedSwitch = document.getElementById('fobIdsValidatedSwitch');
+        if (fobIdsValidatedGroup) {
+            const isPrivate = (eventType === 'Private Event');
+            fobIdsValidatedGroup.style.display = isPrivate ? 'flex' : 'none';
+            if (fobIdsValidatedSwitch) fobIdsValidatedSwitch.disabled = !isPrivate;
+            if (!isPrivate) resetFobValidationState();
+        }
 
         if (eventType === 'Maintenance') {
             if (lookupInput) {

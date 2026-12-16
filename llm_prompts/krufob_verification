@@ -1,0 +1,52 @@
+# Feature Request: Keyfob ID Validation Modal for Private Event Reservations
+
+## Context & Stack
+- **Backend:** Python / Flask REST API
+- **Database:** PostgreSQL
+- **Domain:** Clubhouse reservation workflow (distinguishing **Private Event** reservations from HOA Event types such as Association Business, Board of Directors, Social Event, and Maintenance).
+
+## Objective
+In a new feature branch, update the clubhouse reservation workflow so that scheduling a **Private Event** requires the user to explicitly validate the two `keyfobids` associated with the reserving address via a blocking pop-up modal before the reservation is saved. Record the acknowledgement and acknowledging user in the PostgreSQL audit table.
+
+---
+
+## Requirements
+
+### 1. Git Workflow
+- Create and check out a new feature branch: `feature/private-event-fob-validation`.
+
+### 2. Backend: Keyfob Lookup & Reservation Endpoint (Flask)
+- **Keyfob Lookup Route:** Ensure an endpoint exists (or add `GET /api/addresses/<address_id>/keyfobs`—adjust to match existing route naming conventions) that returns the two `keyfobids` currently assigned to the reserving lot/address.
+- **Reservation Creation/Update Route:** Update the Private Event scheduling endpoint (e.g., `POST /api/reservations` or the existing clubhouse reservation handler) to:
+  - Check if the event type is `Private Event`.
+  - Require explicit confirmation flags in the request payload for both fobs (e.g., `fob_1_acknowledged: true`, `fob_2_acknowledged: true`, along with the acknowledged `keyfobids`).
+  - Reject the request with HTTP `400 Bad Request` if either acknowledgement is missing or `false`.
+  - Leave non-Private Event types (Association Business, Board of Directors, Social Event, Maintenance) unaffected.
+
+### 3. Database: PostgreSQL Audit Table Integration
+- Inspect the existing audit table schema in PostgreSQL.
+- When a Private Event reservation is submitted with valid fob acknowledgements, insert an audit record within the **same database transaction** as the reservation write.
+- The audit entry must capture:
+  - `action` / `event_type` (e.g., `PRIVATE_EVENT_FOB_ACKNOWLEDGED`)
+  - The acknowledging user (active session `user_id` / `username`)
+  - The acknowledgement status and both validated `keyfobids` (e.g., in dedicated columns or a `JSONB` metadata/details column, matching existing table conventions)
+  - The associated reservation ID, address/lot ID, and UTC timestamp (`TIMESTAMPTZ`)
+- If the audit table requires new columns or an enum update, include a clean migration script.
+
+### 4. Frontend: Blocking Validation Modal
+- **Trigger:** Intercept form submission when the selected event type is **Private Event**. Fetch the two `keyfobids` for the selected reserving address and open a blocking modal window.
+- **UI & Individual Acknowledgement:**
+  - Display the reserving address and both `keyfobids` clearly.
+  - Render a separate, required checkbox for **each** keyfob ID (e.g., *"I confirm Keyfob ID `[fob_1]` is correct"* and *"I confirm Keyfob ID `[fob_2]` is correct"*).
+- **Gating Logic:**
+  - Disable the **"Confirm & Schedule"** button until **both** checkboxes are checked.
+  - Provide a **"Cancel"** button that closes the modal without submitting the form.
+  - On confirmation, include the individual acknowledgement flags and validated `keyfobids` in the reservation submission payload.
+- **Edge Cases:** If the address has missing or fewer than two `keyfobids` on file, display a clear warning inside the modal and block continuation (or follow existing app conventions for incomplete access records).
+
+---
+
+## Acceptance Criteria & Tests
+1. **Frontend:** Scheduling a Private Event opens the modal; the confirm button stays disabled until both fob IDs are individually checked. Non-Private Events bypass the modal.
+2. **Backend:** Submitting a Private Event without both acknowledgements returns `400 Bad Request` and does not create a reservation.
+3. **Database:** A successful Private Event reservation atomically commits both the reservation and the PostgreSQL audit row containing the acknowledgement, both `keyfobids`, and the acknowledging user.

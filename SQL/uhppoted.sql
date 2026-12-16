@@ -108,10 +108,11 @@ $$;
 
 -- Function to retreive the timeprofile for a card based on group_id, door_no, and controller
 drop function if exists uhppoted.f_get_static_timeprofileid(int, int, int) CASCADE;
+DROP FUNCTION IF EXISTS uhppoted.f_get_static_timeprofileid(int, int, int) CASCADE;
 CREATE OR REPLACE FUNCTION uhppoted.f_get_static_timeprofileid(
     p_group_id int, 
     p_door_no int, 
-    p_controller_serial_no int
+    p_controller_serial_no bigint
 )
 RETURNS int
 LANGUAGE sql
@@ -150,12 +151,13 @@ drop function if exists uhppoted.f_get_event_timeprofileid(
     int, 
     int
 ) CASCADE; 
+DROP FUNCTION IF EXISTS uhppoted.f_get_event_timeprofileid(int, date, time, int, int) CASCADE;
 CREATE OR REPLACE FUNCTION uhppoted.f_get_event_timeprofileid(
 	p_property_id int,
     p_start_date date,
     p_start_time time,
     p_door_no int, 
-    p_controller_serial_no int
+    p_controller_serial_no bigint
 )
 RETURNS int
 LANGUAGE sql
@@ -185,11 +187,12 @@ drop function if exists uhppoted.f_get_event_type(
     int,
     int
 ) cascade; 
+DROP FUNCTION IF EXISTS uhppoted.f_get_event_type(date, time, int, int) CASCADE;
 CREATE OR REPLACE FUNCTION uhppoted.f_get_event_type(
     p_start_date date,
     p_start_time time,
     p_door_no int,
-    p_controller_serial_no int
+    p_controller_serial_no bigint
 )
 RETURNS text
 LANGUAGE sql
@@ -210,9 +213,10 @@ drop function if exists uhppoted.f_get_firstcard_perms(
 	text,
 	int
 ) cascade; 
+DROP FUNCTION IF EXISTS uhppoted.f_get_firstcard_perms(text, int) CASCADE;
 CREATE OR REPLACE FUNCTION uhppoted.f_get_firstcard_perms(
 	p_identifier text,
-	p_controller_serial_no int
+	p_controller_serial_no bigint
 )
 RETURNS jsonb
 LANGUAGE sql
@@ -526,7 +530,7 @@ static_base AS (
         ON d.door_id = gp.door_id
        AND d.controller_serial_no = c.controller_id
     CROSS JOIN ref_time r
-    GROUP BY kf.fob_id, p.property_id, c.controller_id
+    GROUP BY kf.fob_id, p.property_id, c.controller_id, r.now_ny
 ),
 active_reservations AS (
     SELECT 

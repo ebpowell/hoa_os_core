@@ -224,10 +224,11 @@ INNER JOIN door_controller.controller dc
 ORDER BY dc.serial_number, profile_id;
 
 -- Function to retrieve the static time profile ID for a card based on group_id, door_no, and controller
+DROP FUNCTION IF EXISTS uhppoted.f_get_static_timeprofileid(int, int, int) CASCADE;
 CREATE OR REPLACE FUNCTION uhppoted.f_get_static_timeprofileid(
     p_group_id int,
     p_door_no int,
-    p_controller_serial_no int
+    p_controller_serial_no bigint
 )
 RETURNS int
 LANGUAGE sql
@@ -258,12 +259,13 @@ AS $$
 $$;
 
 -- Function to retrieve the event time profile ID for a card based on property_id and event details
+DROP FUNCTION IF EXISTS uhppoted.f_get_event_timeprofileid(int, date, time, int, int) CASCADE;
 CREATE OR REPLACE FUNCTION uhppoted.f_get_event_timeprofileid(
     p_property_id int,
     p_start_date date,
     p_start_time time,
     p_door_no int,
-    p_controller_serial_no int
+    p_controller_serial_no bigint
 )
 RETURNS int
 LANGUAGE sql
@@ -286,11 +288,12 @@ AS $$
     );
 $$;
 
+DROP FUNCTION IF EXISTS uhppoted.f_get_event_type(date, time, int, int) CASCADE;
 CREATE OR REPLACE FUNCTION uhppoted.f_get_event_type(
     p_start_date date,
     p_start_time time,
     p_door_no int,
-    p_controller_serial_no int
+    p_controller_serial_no bigint
 )
 RETURNS text
 LANGUAGE sql
@@ -307,9 +310,10 @@ AS $$
 $$;
 
 -- FirstCard helper function
+DROP FUNCTION IF EXISTS uhppoted.f_get_firstcard_perms(text, int) CASCADE;
 CREATE OR REPLACE FUNCTION uhppoted.f_get_firstcard_perms(
     p_identifier text,
-    p_controller_serial_no int
+    p_controller_serial_no bigint
 )
 RETURNS jsonb
 LANGUAGE sql
@@ -437,7 +441,7 @@ static_base AS (
         ON d.door_id = gp.door_id
        AND d.controller_serial_no = c.controller_id
     CROSS JOIN ref_time r
-    GROUP BY kf.fob_id, p.property_id, c.controller_id
+    GROUP BY kf.fob_id, p.property_id, c.controller_id, r.now_ny
 ),
 active_reservations AS (
     SELECT

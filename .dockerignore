@@ -2,6 +2,8 @@
 .github
 .vscode
 .env
+.pgpass
+*.pgpass
 .venv
 my_venv
 __pycache__

@@ -457,6 +457,118 @@ def unassign_group_access():
 
     return redirect(url_for('groups'))
 
+def _parse_bool_flag(value):
+    """Parse boolean confirmation flags from JSON or HTML form values."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value == 1
+    if isinstance(value, str):
+        return value.strip().lower() in ('true', '1', 'on', 'yes')
+    return False
+
+
+def _extract_acknowledged_keyfobids(payload):
+    """
+    Extract acknowledged keyfob IDs from JSON payload or HTML form data.
+    Accepts `keyfobids` (list or comma-separated string) or individual fields
+    `acknowledged_fob_1`/`acknowledged_fob_2` (or `fob_1_id`/`fob_2_id`).
+    """
+    raw_list = None
+    if hasattr(payload, 'getlist'):
+        vals = [v for v in payload.getlist('keyfobids') if str(v).strip()]
+        if vals:
+            raw_list = vals
+    elif isinstance(payload, dict) and payload.get('keyfobids') is not None:
+        raw_val = payload.get('keyfobids')
+        if isinstance(raw_val, list):
+            raw_list = raw_val
+        elif isinstance(raw_val, str):
+            raw_list = [part.strip() for part in raw_val.split(',') if part.strip()]
+
+    if not raw_list:
+        f1 = payload.get('acknowledged_fob_1') or payload.get('fob_1_id')
+        f2 = payload.get('acknowledged_fob_2') or payload.get('fob_2_id')
+        raw_list = [v for v in (f1, f2) if v is not None and str(v).strip() != '']
+
+    parsed = []
+    for item in (raw_list or []):
+        if isinstance(item, str) and ',' in item:
+            parts = [p.strip() for p in item.split(',') if p.strip()]
+        else:
+            parts = [item]
+        for p in parts:
+            try:
+                fob_int = int(p)
+                if fob_int > 0 and fob_int not in parsed:
+                    parsed.append(fob_int)
+            except (ValueError, TypeError):
+                return []
+    return parsed
+
+
+def _validate_private_event_fob_state(payload, username):
+    """
+    Validate Private Event keyfob submission state.
+    Accepts either:
+      1. Validated: fobids_validated=True (or both fob_1_acknowledged & fob_2_acknowledged True)
+         with fob_1_acknowledged=True, fob_2_acknowledged=True, and two valid keyfobids.
+      2. Refused: fobids_validated=False and fob_validation_refused=True.
+    Returns (fobids_validated, ack_dict, fob_validation_refused, error_message).
+    """
+    raw_validated = payload.get('fobids_validated')
+    has_validated_field = raw_validated is not None and str(raw_validated).strip() != ''
+    fobids_validated = _parse_bool_flag(raw_validated) if has_validated_field else False
+    fob_validation_refused = _parse_bool_flag(payload.get('fob_validation_refused'))
+    fob_1_ack = _parse_bool_flag(payload.get('fob_1_acknowledged'))
+    fob_2_ack = _parse_bool_flag(payload.get('fob_2_acknowledged'))
+
+    if fobids_validated and fob_validation_refused:
+        return (
+            False,
+            None,
+            False,
+            "Conflicting keyfob validation state: cannot be both validated and refused.",
+        )
+
+    # Path 2: Explicit refusal after lock-out responsibility pop-up
+    if fob_validation_refused and not fobids_validated:
+        return False, None, True, None
+
+    # Path 1: Validated (requires both individual acknowledgements and two valid keyfob IDs)
+    if fobids_validated or (fob_1_ack and fob_2_ack and not has_validated_field):
+        if not (fob_1_ack and fob_2_ack):
+            return (
+                False,
+                None,
+                False,
+                "Both assigned keyfob IDs must be individually acknowledged to mark fobids_validated=true.",
+            )
+        keyfobids = _extract_acknowledged_keyfobids(payload)
+        if len(keyfobids) < 2:
+            return (
+                False,
+                None,
+                False,
+                "Two valid keyfob IDs must be confirmed and submitted before scheduling a validated Private Event.",
+            )
+        ack_dict = {
+            'fob_1_acknowledged': True,
+            'fob_2_acknowledged': True,
+            'keyfobids': keyfobids[:2],
+            'acknowledged_by': username,
+            'acknowledged_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+        return True, ack_dict, False, None
+
+    return (
+        False,
+        None,
+        False,
+        "Private Event reservations require either full keyfob validation (both keyfob IDs acknowledged) or explicit refusal of validation.",
+    )
+
+
 @app.route('/reservations', methods=['GET', 'POST'])
 @login_required
 @domain_required('clubhouse')
@@ -646,6 +758,18 @@ def reservations():
                 flash("Please select at least one time block for the reservation.", "warning")
                 return redirect(url_for('reservations'))
 
+            fobids_validated = False
+            fob_ack = None
+            fob_validation_refused = False
+            if event_type == 'Private Event':
+                payload_source = request.get_json(silent=True) if request.is_json else request.form
+                fobids_validated, fob_ack, fob_validation_refused, ack_error = _validate_private_event_fob_state(
+                    payload_source, username
+                )
+                if ack_error:
+                    flash(ack_error, "danger")
+                    return jsonify({'error': ack_error, 'code': 'FOB_VALIDATION_STATE_REQUIRED'}), 400
+
             try:
                 res_kwargs = {
                     'property_id': property_id,
@@ -669,6 +793,10 @@ def reservations():
                     res_kwargs['door_id'] = door_id
                 if vendor_name:
                     res_kwargs['vendor_name'] = vendor_name
+                if event_type == 'Private Event':
+                    res_kwargs['fobids_validated'] = fobids_validated
+                    res_kwargs['fob_acknowledgement'] = fob_ack
+                    res_kwargs['fob_validation_refused'] = fob_validation_refused
 
                 res_id, displaced = get_db_mgr().add_reservation(**res_kwargs)
                 get_db_mgr().sync_clubhouse_reservation_permissions()
@@ -1301,6 +1429,166 @@ def api_search_properties():
     except Exception as e:
         log_info(f"API Error: Failed to search properties. {e}")
         return jsonify([]), 500
+
+
+@app.route('/api/properties/<int:property_id>/keyfobs', methods=['GET'])
+@app.route('/api/addresses/<int:property_id>/keyfobs', methods=['GET'])
+@login_required
+def api_get_property_keyfobs(property_id):
+    """Return the assigned keyfob IDs for a reserving property/address."""
+    try:
+        record = get_db_mgr().get_property_keyfobs(property_id)
+        if not record:
+            return jsonify({'error': f'Property {property_id} not found.'}), 404
+        keyfobids = record.get('keyfobids') or []
+        return jsonify({
+            'property_id': record['property_id'],
+            'address': record['address'],
+            'owner_name': record.get('owner_name') or '',
+            'keyfobids': keyfobids,
+            'has_required_keyfobs': len(keyfobids) >= 2,
+        }), 200
+    except Exception as e:
+        log_info(f"API Error: Failed to fetch keyfobs for property {property_id}. {e}")
+        return jsonify({'error': 'Failed to load assigned keyfobs.'}), 500
+
+
+@app.route('/api/reservations', methods=['POST'])
+@login_required
+@domain_required('clubhouse')
+def api_create_reservation():
+    """REST JSON endpoint for creating clubhouse reservations with Private Event fob validation/refusal."""
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'JSON request body is required.'}), 400
+
+    event_type = str(payload.get('event_type') or 'Private Event').strip()
+    reservation_date = str(payload.get('reservation_date') or '').strip()
+    blocks = payload.get('blocks') or None
+    from_time = payload.get('from_time') or None
+    to_time = payload.get('to_time') or None
+    user_role = session.get('role', 'ManagementCo')
+    username = session.get('username', 'system')
+    role_cfg = get_role_config(user_role)
+
+    ALL_HOA_EVENT_TYPES = ['HOA Event', 'Association Business', 'Board of Directors', 'Social Event', 'Maintenance']
+    is_hoa_category = event_type in ALL_HOA_EVENT_TYPES
+
+    if is_hoa_category and not role_cfg.get('canScheduleHoaEvents', False):
+        return jsonify({'error': 'Unauthorized: HOA Events require administrative privileges.'}), 403
+
+    if not reservation_date:
+        return jsonify({'error': 'reservation_date is required.'}), 400
+
+    raw_prop_id = payload.get('property_id') or payload.get('address_id')
+    if raw_prop_id is None:
+        if is_hoa_category:
+            props = get_db_mgr().list_properties()
+            property_id = props[0]['property_id'] if props else 10001
+        else:
+            return jsonify({'error': 'property_id is required.'}), 400
+    else:
+        try:
+            property_id = int(raw_prop_id)
+        except (ValueError, TypeError):
+            return jsonify({'error': 'property_id must be an integer.'}), 400
+
+    if not blocks and not (from_time or to_time):
+        return jsonify({'error': 'At least one time block or custom time range is required.'}), 400
+
+    fobids_validated = False
+    fob_ack = None
+    fob_validation_refused = False
+    if event_type == 'Private Event':
+        fobids_validated, fob_ack, fob_validation_refused, ack_error = _validate_private_event_fob_state(
+            payload, username
+        )
+        if ack_error:
+            return jsonify({'error': ack_error, 'code': 'FOB_VALIDATION_STATE_REQUIRED'}), 400
+
+    try:
+        res_kwargs = {
+            'property_id': property_id,
+            'reservation_date': reservation_date,
+            'from_time': from_time,
+            'to_time': to_time,
+            'blocks': blocks,
+            'early_setup': False if is_hoa_category else _parse_bool_flag(payload.get('early_setup', False)),
+            'payment_made': False if is_hoa_category else _parse_bool_flag(payload.get('payment_made', False)),
+            'deposit_on_file': False if is_hoa_category else _parse_bool_flag(payload.get('deposit_on_file', False)),
+            'agreement_received': False if is_hoa_category else _parse_bool_flag(payload.get('agreement_received', False)),
+            'event_type': event_type,
+            'user_role': user_role,
+            'username': username,
+        }
+        if is_hoa_category:
+            res_kwargs['fee'] = 0.00
+        if payload.get('event_name'):
+            res_kwargs['event_name'] = str(payload.get('event_name')).strip()
+        if payload.get('event_description'):
+            res_kwargs['event_description'] = str(payload.get('event_description')).strip()
+        if payload.get('door_id') is not None:
+            res_kwargs['door_id'] = int(payload.get('door_id'))
+        if payload.get('vendor_name'):
+            res_kwargs['vendor_name'] = str(payload.get('vendor_name')).strip()
+        if event_type == 'Private Event':
+            res_kwargs['fobids_validated'] = fobids_validated
+            res_kwargs['fob_acknowledgement'] = fob_ack
+            res_kwargs['fob_validation_refused'] = fob_validation_refused
+
+        res_id, displaced = get_db_mgr().add_reservation(**res_kwargs)
+        get_db_mgr().sync_clubhouse_reservation_permissions()
+        trigger_gcal_sync(res_id, 'sync')
+
+        return jsonify({
+            'reservation_id': res_id,
+            'property_id': property_id,
+            'event_type': event_type,
+            'fobids_validated': fobids_validated,
+            'fob_validation_refused': fob_validation_refused,
+            'displaced': displaced or [],
+        }), 201
+    except ValueError as ve:
+        return jsonify({'error': str(ve)}), 400
+    except Exception as e:
+        log_info(f"API Error: Failed to create reservation. {e}")
+        return jsonify({'error': f'Database error: {e}'}), 500
+
+
+@app.route('/api/reservations/<int:reservation_id>', methods=['PUT'])
+@login_required
+@domain_required('clubhouse')
+def api_update_reservation_fob_validation(reservation_id):
+    """Update fobids_validated on an existing Private Event reservation with audit logging."""
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'JSON request body is required.'}), 400
+
+    username = session.get('username', 'system')
+    fobids_validated, fob_ack, fob_validation_refused, ack_error = _validate_private_event_fob_state(
+        payload, username
+    )
+    if ack_error:
+        return jsonify({'error': ack_error, 'code': 'FOB_VALIDATION_STATE_REQUIRED'}), 400
+
+    try:
+        updated = get_db_mgr().update_reservation_fob_validation(
+            reservation_id=reservation_id,
+            fobids_validated=fobids_validated,
+            username=username,
+            fob_acknowledgement=fob_ack,
+            fob_validation_refused=fob_validation_refused,
+        )
+        if not updated:
+            return jsonify({'error': f'Reservation {reservation_id} not found.'}), 404
+        return jsonify({
+            'reservation_id': reservation_id,
+            'fobids_validated': fobids_validated,
+            'fob_validation_refused': fob_validation_refused,
+        }), 200
+    except Exception as e:
+        log_info(f"API Error: Failed to update fob validation for reservation {reservation_id}. {e}")
+        return jsonify({'error': f'Database error: {e}'}), 500
 
 @app.route('/access_rules', methods=['GET', 'POST'])
 @login_required
