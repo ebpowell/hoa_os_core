@@ -118,7 +118,17 @@ Clubhouse reservations and temporary access windows are central to the operation
   - Statement-level triggers in [`init/11_uhppoted_updates_triggers.sql`](init/11_uhppoted_updates_triggers.sql) (and [`SQL/uhppoted_updates_triggers.sql`](SQL/uhppoted_updates_triggers.sql)) fire on `INSERT`, `UPDATE`, or `DELETE`:
     - `trg_keyfobs_uhppoted_updates` & `trg_property_group_permissions_uhppoted_updates` → queue `card`.
     - `trg_group_permissions_uhppoted_updates` → queues `static_time_profile` and `card`.
-    - `trg_clubhouse_reservations_uhppoted_updates` → queues `event_time_profile`, `door_firstcard`, and `card`.
+    - `trg_clubhouse_reservations_uhppoted_updates` → queues `event_time_profile`, `door_firstcard`, and `card` (scoped to `UPDATE OF` access-relevant columns only; updating `fobids_validated` does **not** fire the trigger or affect `uhppoted` views).
+
+### 3. Private Event Keyfob ID Validation & Audit Workflow
+Scheduling a **Private Event** reservation includes an operator verification workflow that is decoupled from UHPPOTE hardware access views and sync triggers:
+- **Main Interface Switch (`Keyfob IDs Validated`)**: Shown for `Private Event` reservations (hidden/disabled for HOA event types: `Association Business`, `Board of Directors`, `Social Event`, `Maintenance`). Defaults to **OFF**, cannot be manually flipped **ON** without completing the modal, resets to **OFF** if the reserving address changes, and displays persisted `fobids_validated` status on existing reservation rows.
+- **Validation Modal & Refusal Pop-Up**:
+  - Submitting a Private Event with the switch **OFF** (or clicking the **OFF** switch) fetches the address's assigned `keyfobids` via `GET /api/properties/<property_id>/keyfobs` (or alias `GET /api/addresses/<property_id>/keyfobs`) and requires individual confirmation of both keyfob IDs before **Confirm & Continue** enables.
+  - Selecting **Cancel** opens a lock-out responsibility disclaimer pop-up; choosing **Proceed & Schedule** still books the reservation with `fobids_validated: false` and `fob_validation_refused: true`.
+- **REST API & Atomic Audit Trail**:
+  - `POST /reservations`, `POST /api/reservations`, and `PUT /api/reservations/<reservation_id>` accept either a fully validated state (`fobids_validated: true` with `fob_1_acknowledged: true`, `fob_2_acknowledged: true`, and both `keyfobids`) or an explicit refusal (`fobids_validated: false`, `fob_validation_refused: true`), rejecting incomplete/conflicting Private Event payloads with HTTP `400 Bad Request`.
+  - Within the same PostgreSQL transaction as the reservation write, `key_fobs.audit_logs` records `PRIVATE_EVENT_FOB_ACKNOWLEDGED` or `PRIVATE_EVENT_FOB_VALIDATION_REFUSED` with `reservation_id`, `property_id`, acknowledging/refusing `username`, `metadata` (`JSONB`), and UTC `TIMESTAMPTZ`.
 - **Native UHPPOTE Views (`init/10_uhppoted.sql`)**:
   - **Static Time Profiles (`uhppoted.v_static_timeprofile`)**: Generates deterministic, allow-only time profiles (`profile_id` `2..99`) per controller from `key_fobs.group_permissions` (`WHERE allow = TRUE`).
   - **Event Time Profiles (`uhppoted.v_event_timeprofile`)**: Generates same-day reservation profiles (`profile_id` `101+`) in `America/New_York`, consolidating up to 3 booked blocks per `(property_id, door_id, reservation_date)` into UHPPOTE's `segment_1`, `segment_2`, and `segment_3`.
@@ -207,6 +217,7 @@ Non-sensitive PostgreSQL connection metadata is managed via `.env` (`PGHOST`, `P
    chmod 600 .pgpass
    ```
    Both `.env` and `.pgpass` are excluded in `.gitignore` and `.dockerignore`. Docker Compose services mount `./.pgpass:/app/.pgpass:ro` and build passwordless DSNs automatically via `HOA_OS_Application.shared.utils.build_postgres_dsn()`.
+   - **Non-root container UID permissions (`hoa-os-web`)**: Because `hoa-os-web` runs as non-root `USER doorcontroller`, a host-owned `0600` `.pgpass` may be unreadable across UIDs. On shared hosts, set `chown <host_user>:<doorcontroller_gid> .pgpass && chmod 640 .pgpass` (or `0644` on dedicated single-tenant hosts). `ensure_pgpass_ready()` in [`utils.py`](HOA_OS_Application/shared/utils.py) automatically stages a private `0600` copy in `/tmp/.pgpass_<uid>` owned by the container user, normalizes CRLF line endings, and re-syncs automatically whenever the host `.pgpass` file changes.
 
 ### Role-Specific Configuration Files
 
@@ -317,8 +328,8 @@ The PostgreSQL database enforces the operational rules, auditing, and hardware s
 | `init/07_v_export_runtimes.sql` | Deprecated view for legacy export compatibility. |
 | `init/08_f_get_group_for_runtime.sql` | Group mapping and runtime permission lookup functions. |
 | `init/09_create_reservation_tables.sql` | Clubhouse reservations, deposit ledgers, and rental fee tables. |
-| `init/10_uhppoted.sql` | Idempotent UHPPOTE schema, `uhppoted.uhppoted_updates`, `v_static_timeprofile`, `v_event_timeprofile`, `v_card_consolidated`, `v_door_firstcard`, and helper functions. |
-| `init/11_uhppoted_updates_triggers.sql` | Idempotent statement-level triggers queueing `card`, `static_time_profile`, `event_time_profile`, and `door_firstcard` updates plus metadata timestamp triggers. |
+| `init/10_uhppoted.sql` | Idempotent UHPPOTE schema, `uhppoted.uhppoted_updates`, `v_static_timeprofile`, `v_event_timeprofile`, `v_card_consolidated`, `v_door_firstcard`, and `bigint`-compatible controller helper functions. |
+| `init/11_uhppoted_updates_triggers.sql` | Idempotent statement-level triggers queueing `card`, `static_time_profile`, `event_time_profile`, and `door_firstcard` updates (scoping reservation `UPDATE OF` to access-relevant columns, excluding `fobids_validated`) plus metadata timestamp triggers. |
 | `init/12_card_sync_outbox.sql` | Outbox queue table and LISTEN/NOTIFY triggers for asynchronous card sync. |
 | `init/13_audit_logs_metadata.sql` | Adds `fobids_validated` to `key_fobs.clubhouse_reservations` and structured `reservation_id`, `property_id`, and `metadata JSONB` columns to `key_fobs.audit_logs`. |
 
