@@ -380,6 +380,18 @@ class TestMigrationAndTemplateContracts(unittest.TestCase):
         self.assertIn('property_id INT', sql)
         self.assertIn('metadata JSONB', sql)
 
+    def test_uhppoted_views_and_triggers_unaffected_by_fobcheck(self):
+        for rel in ('init/10_uhppoted.sql', 'SQL/uhppoted.sql'):
+            with open(os.path.join(REPO_ROOT, rel), 'r', encoding='utf-8') as fh:
+                sql = fh.read()
+            self.assertNotIn('fobids_validated', sql, f"{rel} should not depend on fobids_validated")
+
+        for rel in ('init/11_uhppoted_updates_triggers.sql', 'SQL/uhppoted_updates_triggers.sql'):
+            with open(os.path.join(REPO_ROOT, rel), 'r', encoding='utf-8') as fh:
+                sql = fh.read()
+            self.assertIn('AFTER INSERT OR UPDATE OF', sql)
+            self.assertNotIn('fobids_validated', sql, f"{rel} should not fire uhppoted_updates on fobids_validated")
+
     def test_reservations_template_has_switch_modals_and_exact_refusal_warning(self):
         tpl_path = os.path.join(
             REPO_ROOT, 'HOA_OS_Application', 'web_app', 'templates', 'reservations.html'
