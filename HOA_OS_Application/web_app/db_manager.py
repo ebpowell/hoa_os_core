@@ -1461,7 +1461,7 @@ class FobDatabaseManager:
                 property_id, address, event_type = row[0], row[1], row[2]
                 cur.execute("""
                     UPDATE key_fobs.clubhouse_reservations
-                    SET fobids_validated = %s, updated_at = CURRENT_TIMESTAMP
+                    SET fobids_validated = %s
                     WHERE reservation_id = %s;
                 """, (validated_flag, reservation_id))
 
